@@ -41,7 +41,8 @@ class ForensicOrchestrator:
             "metadata": "",
             "risk_flags": [],
             "filename_analysis": [],
-            "verdict": "UNKNOWN"
+            "verdict": "UNKNOWN",
+            "block_analysis": None  # NEW
         }
         
         # 1. Hash verification
@@ -69,6 +70,82 @@ class ForensicOrchestrator:
             results["verdict"] = "COMPRESSED"
         else:
             results["verdict"] = "UNKNOWN"
+        
+        return results
+    
+    def compare_files(self, file1_path, file2_path):
+        """Compare two files using block segmentation.
+        
+        Args:
+            file1_path (str): First file path
+            file2_path (str): Second file path
+            
+        Returns:
+            dict: Comparison results with visualization data
+        """
+        results = {
+            "file1": get_filename(file1_path),
+            "file2": get_filename(file2_path),
+            "hash1": calculate_sha256(file1_path),
+            "hash2": calculate_sha256(file2_path),
+            "identical_hash": False,
+            "block_comparison": None,
+            "image_comparison": None
+        }
+        
+        # Quick hash check
+        results["identical_hash"] = results["hash1"] == results["hash2"]
+        
+        if results["identical_hash"]:
+            return results
+        
+        # Image-specific comparison
+        if is_image_file(file1_path) and is_image_file(file2_path):
+            try:
+                # Grid-based block comparison
+                blocks1 = self.hash_seg.calculate_image_block_hashes(file1_path, grid_size=(8, 8))
+                blocks2 = self.hash_seg.calculate_image_block_hashes(file2_path, grid_size=(8, 8))
+                
+                if blocks1 and blocks2:
+                    results["image_comparison"] = self.hash_seg.compare_image_blocks(blocks1, blocks2)
+                    
+                    # Generate visualization if different
+                    if results["image_comparison"] and not results["image_comparison"].get("identical", True):
+                        try:
+                            results["visualization"] = {
+                                "difference_overlay": self.hash_seg.visualize_differences(
+                                    file1_path, 
+                                    results["image_comparison"]["difference_map"],
+                                    results["image_comparison"]["grid_size"]
+                                ),
+                                "heatmap": self.hash_seg.create_heatmap(
+                                    file1_path,
+                                    results["image_comparison"]["difference_map"],
+                                    results["image_comparison"]["grid_size"]
+                                )
+                            }
+                        except Exception as e:
+                            print(f"Visualization error: {e}")
+            except Exception as e:
+                print(f"Image comparison error: {e}")
+                results["image_comparison"] = {
+                    "identical": False,
+                    "reason": f"Error: {str(e)}"
+                }
+        
+        # Generic byte-level block comparison
+        try:
+            blocks1 = self.hash_seg.calculate_block_hashes(file1_path)
+            blocks2 = self.hash_seg.calculate_block_hashes(file2_path)
+            
+            if blocks1 and blocks2:
+                results["block_comparison"] = self.hash_seg.compare_block_hashes(blocks1, blocks2)
+        except Exception as e:
+            print(f"Block comparison error: {e}")
+            results["block_comparison"] = {
+                "identical": False,
+                "reason": f"Error: {str(e)}"
+            }
         
         return results
     

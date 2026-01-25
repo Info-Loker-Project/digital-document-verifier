@@ -139,9 +139,11 @@ class MainWindow:
         
         self.tab_reg = self.tabview.add("REGISTRASI FILE (ORIGINAL)")
         self.tab_ver = self.tabview.add("VERIFIKASI FILE")
+        self.tab_cmp = self.tabview.add("PERBANDINGAN FILE")  # NEW TAB
         
         self.setup_registration_tab()
         self.setup_verification_tab()
+        self.setup_comparison_tab()  # NEW
     
     def setup_registration_tab(self):
         """Setup registration tab UI."""
@@ -229,6 +231,47 @@ class MainWindow:
                  font=("Arial", 12, "bold")).grid(row=2, column=0, sticky="w", padx=10)
         self.txt_ver_report = ctk.CTkTextbox(self.ver_main, height=300, font=("Consolas", 12))
         self.txt_ver_report.grid(row=3, column=0, sticky="nsew", padx=10, pady=10)
+    
+    def setup_comparison_tab(self):
+        """Setup file comparison tab."""
+        self.tab_cmp.grid_columnconfigure(0, weight=1)
+        
+        # Info banner
+        info_frame = ctk.CTkFrame(self.tab_cmp, fg_color="#2c3e50")
+        info_frame.grid(row=0, column=0, padx=20, pady=10, sticky="ew")
+        ctk.CTkLabel(info_frame, 
+                     text="BANDINGKAN DUA FILE UNTUK MENDETEKSI PERBEDAAN LEVEL BLOK.",
+                     font=("Arial", 12, "bold")).pack(pady=10)
+        
+        # Description
+        desc_frame = ctk.CTkFrame(self.tab_cmp, fg_color="transparent")
+        desc_frame.grid(row=1, column=0, padx=20, pady=20)
+        
+        ctk.CTkLabel(desc_frame, 
+                     text="Fitur ini memungkinkan Anda membandingkan dua file secara mendalam:\n\n"
+                          "• Analisis blok per blok untuk mendeteksi manipulasi lokal\n"
+                          "• Visualisasi area yang berbeda dengan overlay merah\n"
+                          "• Heatmap untuk melihat distribusi perbedaan\n"
+                          "• Perhitungan persentase similarity",
+                     font=("Arial", 11),
+                     justify="left").pack(padx=20, pady=10)
+        
+        # Launch button
+        self.btn_launch_compare = ctk.CTkButton(
+            self.tab_cmp,
+            text="🚀 BUKA COMPARISON TOOL",
+            height=60,
+            font=("Arial Black", 16),
+            fg_color="#9b59b6",
+            hover_color="#8e44ad",
+            command=self.launch_comparison_window
+        )
+        self.btn_launch_compare.grid(row=2, column=0, pady=40)
+    
+    def launch_comparison_window(self):
+        """Launch the comparison window."""
+        from .compare_window import CompareWindow
+        CompareWindow(self.app, self.orchestrator)
 
     def reg_select_file(self):
         path = filedialog.askopenfilename()
