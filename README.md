@@ -127,7 +127,7 @@ python src/main.py --version
 
 **GUI Mode (Default):**
 ```bash
-python src/main.py
+python -m src.main
 ```
 
 ## Project Structure
