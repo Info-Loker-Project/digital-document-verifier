@@ -142,22 +142,13 @@ class MainWindow:
                                        command=self.on_tab_change)
         self.tabview.pack(padx=20, pady=20, fill="both", expand=True)
         
-        self.tab_reg = self.tabview.add("REGISTRASI FILE (ORIGINAL)")
         self.tab_ver = self.tabview.add("VERIFIKASI FILE")
+        self.tab_reg = self.tabview.add("REGISTRASI FILE (ORIGINAL)")
         self.tab_cmp = self.tabview.add("PERBANDINGAN FILE")
         
         self.setup_registration_tab()
         self.setup_verification_tab()
         self.setup_comparison_tab()
-        
-        # Trigger authentication check for initial tab (after UI is ready)
-        self.app.after(100, self.check_initial_tab)
-    
-    def check_initial_tab(self):
-        """Check if initial tab is registration and show password dialog."""
-        current_tab = self.tabview.get()
-        if current_tab == "REGISTRASI FILE (ORIGINAL)" and self.registration_locked:
-            self.show_password_dialog()
     
     def on_tab_change(self):
         """Handle tab change event."""
@@ -182,20 +173,20 @@ class MainWindow:
             return
         
         # Verifikasi password dengan orchestrator
-        from ..modules.integration import ForensicOrchestrator
-        temp_orchestrator = ForensicOrchestrator()
-        
-        # Cek apakah password benar (kita coba dengan dummy register)
-        # Atau bisa gunakan method khusus untuk verify password saja
-        if temp_orchestrator.verify_baseline_password(password):
+        if self.orchestrator.verify_baseline_password(password):
             self.authenticated_password = password
             self.registration_locked = False
-            self.show_message("success", "AUTHENTICATION SUCCESS",
-                            "Anda sekarang dapat mendaftarkan file baseline.")
+            self.show_message(
+                "success",
+        		"AUTHENTICATION SUCCESS",
+        		"Anda sekarang dapat mendaftarkan file baseline."
+          )
         else:
-            self.show_message("error", "AUTHENTICATION FAILED",
-                            "Password salah. Akses ditolak.")
-            # Pindah ke tab verifikasi
+            self.show_message(
+                "error",
+                "AUTHENTICATION FAILED",
+                "Password salah. Akses ditolak."
+    		)
             self.tabview.set("VERIFIKASI FILE")
     
     def setup_registration_tab(self):
@@ -327,6 +318,14 @@ class MainWindow:
         CompareWindow(self.app, self.orchestrator)
 
     def reg_select_file(self):
+        if self.registration_locked or not self.authenticated_password:
+            self.show_message(
+                "warning",
+                "AUTHENTICATION REQUIRED",
+                "Silakan autentikasi password terlebih dahulu."
+            )
+            self.tabview.set("VERIFIKASI FILE")
+            return
         path = filedialog.askopenfilename()
         if path:
             self.reg_file_path = path
@@ -339,6 +338,15 @@ class MainWindow:
             self.btn_reg_save.configure(state="normal")
     
     def reg_save_action(self):
+        if not self.authenticated_password:
+            self.show_message(
+                "error",
+                "AUTHENTICATION ERROR",
+                "Session autentikasi tidak valid. Silakan login ulang."
+            )
+            self.registration_locked = True
+            self.tabview.set("VERIFIKASI FILE")
+            return
         """Handle save action for registration."""
         desc = self.entry_reg_desc.get()
         if not desc:

@@ -173,8 +173,11 @@ class ForensicOrchestrator:
         filename = get_filename(filepath)
         success = self.hash_calc.save_hash_to_db(file_hash, filename, description)
         
-        return {``
+        return {
             "success": success,
             "hash": file_hash,
             "filename": filename
         }
+        
+    def verify_baseline_password(self, password: str) -> bool:
+        return self.hash_calc.verify_password(password)
