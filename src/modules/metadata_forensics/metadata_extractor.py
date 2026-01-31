@@ -29,7 +29,7 @@ class MetadataExtractor:
                     if tag == 305:  # Software
                         metadata_str += f"Software: {value}\n"
                         if any(editor in str(value) for editor in ["Photoshop", "GIMP", "Paint.NET"]):
-                            risk_flags.append(f"Editing Software Detected: {value}")
+                            risk_flags.append(f"Editing Software Terdeteksi: {value}")
                     elif tag == 306:  # DateTime
                         metadata_str += f"Modified: {value}\n"
                     elif tag == 271:  # Make
@@ -37,10 +37,10 @@ class MetadataExtractor:
                     elif tag == 272:  # Model
                         metadata_str += f"Camera Model: {value}\n"
             else:
-                metadata_str += "No EXIF data found.\n"
-                risk_flags.append("Missing EXIF data (possible editing)")
+                metadata_str += "Tidak ada data EXIF ditemukan.\n"
+                risk_flags.append("Data EXIF hilang (kemungkinan diedit atau dihapus)")
         except Exception as e:
-            metadata_str += f"Error reading metadata: {e}\n"
+            metadata_str += f"Error membaca metadata: {e}\n"
         
         return metadata_str, risk_flags
     
@@ -70,11 +70,11 @@ class MetadataExtractor:
                 
                 # Check for suspicious creators
                 if meta.creator and any(tool in str(meta.creator) for tool in ["Adobe Acrobat", "PDFtk"]):
-                    risk_flags.append(f"PDF manipulation tool detected: {meta.creator}")
+                    risk_flags.append(f"Alat manipulasi PDF terdeteksi: {meta.creator}")
             else:
-                metadata_str += "No PDF metadata found.\n"
+                metadata_str += "Tidak ada metadata PDF ditemukan.\n"
         except Exception as e:
-            metadata_str += f"Error reading PDF metadata: {e}\n"
+            metadata_str += f"Error membaca metadata PDF: {e}\n"
         
         return metadata_str, risk_flags
     
@@ -103,12 +103,12 @@ class MetadataExtractor:
         observations = []
         
         if MetadataExtractor.check_whatsapp_pattern(filename):
-            observations.append("WhatsApp compression detected (quality loss possible)")
+            observations.append("Kompresi WhatsApp terdeteksi (kemungkinan kehilangan kualitas asli)")
         
         if "copy" in filename.lower() or "edited" in filename.lower():
-            observations.append("Filename suggests modification")
+            observations.append("Nama file menunjukkan modifikasi")
         
         if re.search(r'\(\d+\)', filename):
-            observations.append("Duplicate filename pattern detected")
+            observations.append("Pola nama file duplikat terdeteksi")
         
         return observations

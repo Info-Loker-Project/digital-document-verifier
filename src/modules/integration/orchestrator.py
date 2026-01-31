@@ -149,21 +149,16 @@ class ForensicOrchestrator:
         
         return results
     
-    def register_file(self, filepath, description, password):
+    def register_file(self, filepath, description):
         """Register a baseline file to database.
         
         Args:
             filepath (str): Path to file
             description (str): File description
-            password (str): Baseline password
             
         Returns:
             dict: Registration result
         """
-        # Verify password
-        if not self.hash_calc.verify_password(password):
-            return {"success": False, "error": "Invalid password"}
-        
         # Calculate hash
         file_hash = calculate_sha256(filepath)
         if not file_hash:
@@ -178,3 +173,15 @@ class ForensicOrchestrator:
             "hash": file_hash,
             "filename": filename
         }
+    
+    def verify_baseline_password(self, password: str) -> bool:
+        """Verify if the baseline password is correct.
+        
+        Args:
+            password: Password to verify
+            
+        Returns:
+            True if password is correct, False otherwise
+        """
+        return self.hash_calc.verify_password(password)
+    
