@@ -8,100 +8,6 @@ from ..modules.integration import ForensicOrchestrator
 from ..utils.file_utils import is_image_file, get_filename
 
 
-class PasswordDialog(ctk.CTkToplevel):
-    """Elegant password input dialog."""
-    
-    def __init__(self, parent, title="Security Check"):
-        super().__init__(parent)
-        
-        self.result = None
-        self.title(title)
-        self.geometry("450x280")
-        self.resizable(False, False)
-        self.transient(parent)
-        self.grab_set()
-        self.center_window()
-        
-        # Header
-        header_frame = ctk.CTkFrame(self, height=60, corner_radius=0, fg_color="#1a1a1a")
-        header_frame.pack(fill="x", pady=(0, 20))
-        ctk.CTkLabel(header_frame, text="🔒 SECURITY AUTHENTICATION",
-                     font=("Arial Black", 16), text_color="#3498db").pack(pady=15)
-        
-        # Content
-        content_frame = ctk.CTkFrame(self, fg_color="transparent")
-        content_frame.pack(fill="both", expand=True, padx=30)
-        
-        ctk.CTkLabel(content_frame, text="Masukkan password baseline untuk melanjutkan:",
-                     font=("Arial", 12), text_color="#ecf0f1").pack(pady=(10, 20))
-        
-        # Password entry
-        entry_frame = ctk.CTkFrame(content_frame, fg_color="#2c3e50", corner_radius=8)
-        entry_frame.pack(fill="x", pady=10)
-        
-        ctk.CTkLabel(entry_frame, text="🔑", font=("Arial", 20)).pack(side="left", padx=(10, 5))
-        
-        self.password_entry = ctk.CTkEntry(entry_frame, placeholder_text="Enter password...",
-                                          show="●", width=340, height=40, font=("Arial", 13),
-                                          border_width=0, fg_color="transparent")
-        self.password_entry.pack(side="left", padx=(5, 10), fill="x", expand=True)
-        self.password_entry.focus()
-        
-        # Toggle button
-        self.show_password_var = ctk.BooleanVar(value=False)
-        self.toggle_btn = ctk.CTkButton(entry_frame, text="👁", width=40, height=40,
-                                       fg_color="transparent", hover_color="#34495e",
-                                       command=self.toggle_password_visibility, font=("Arial", 16))
-        self.toggle_btn.pack(side="right", padx=5)
-        
-        # Buttons
-        button_frame = ctk.CTkFrame(content_frame, fg_color="transparent")
-        button_frame.pack(fill="x", pady=(20, 10))
-        
-        ctk.CTkButton(button_frame, text="CANCEL", width=130, height=40,
-                     fg_color="#7f8c8d", hover_color="#95a5a6",
-                     font=("Arial", 12, "bold"), command=self.on_cancel).pack(side="left", padx=(0, 10))
-        
-        ctk.CTkButton(button_frame, text="VERIFY", width=220, height=40,
-                     fg_color="#27ae60", hover_color="#2ecc71",
-                     font=("Arial", 12, "bold"), command=self.on_ok).pack(side="right")
-        
-        self.password_entry.bind("<Return>", lambda e: self.on_ok())
-        self.bind("<Escape>", lambda e: self.on_cancel())
-        self.protocol("WM_DELETE_WINDOW", self.on_cancel)
-    
-    def center_window(self):
-        self.update_idletasks()
-        width = self.winfo_width()
-        height = self.winfo_height()
-        x = (self.winfo_screenwidth() // 2) - (width // 2)
-        y = (self.winfo_screenheight() // 2) - (height // 2)
-        self.geometry(f'{width}x{height}+{x}+{y}')
-    
-    def toggle_password_visibility(self):
-        if self.show_password_var.get():
-            self.password_entry.configure(show="●")
-            self.toggle_btn.configure(text="👁")
-            self.show_password_var.set(False)
-        else:
-            self.password_entry.configure(show="")
-            self.toggle_btn.configure(text="👁‍🗨")
-            self.show_password_var.set(True)
-    
-    def on_ok(self):
-        self.result = self.password_entry.get()
-        self.grab_release()
-        self.destroy()
-    
-    def on_cancel(self):
-        self.result = None
-        self.grab_release()
-        self.destroy()
-    
-    def get_input(self):
-        self.wait_window()
-        return self.result
-
 
 class MainWindow:
     """Main window controller."""
@@ -123,6 +29,9 @@ class MainWindow:
         self.current_ver_ela = None
         self.ver_showing_ela = False
         
+        # Authentication state
+        self.reg_authenticated = False
+        
         # Password authentication
         self.authenticated_password = None
         self.registration_locked = True
@@ -142,8 +51,8 @@ class MainWindow:
                                        command=self.on_tab_change)
         self.tabview.pack(padx=20, pady=20, fill="both", expand=True)
         
-        self.tab_ver = self.tabview.add("VERIFIKASI FILE")
-        self.tab_reg = self.tabview.add("REGISTRASI FILE (ORIGINAL)")
+        self.tab_reg = self.tabview.add("REGISTRASI DOKUMEN")
+        self.tab_ver = self.tabview.add("VERIFIKASI DOKUMEN")
         self.tab_cmp = self.tabview.add("PERBANDINGAN FILE")
         
         self.setup_registration_tab()
@@ -190,26 +99,110 @@ class MainWindow:
             self.tabview.set("VERIFIKASI FILE")
     
     def setup_registration_tab(self):
-        """Setup registration tab UI."""
+        """Setup registration tab UI with authentication screen."""
         self.tab_reg.grid_columnconfigure(0, weight=1)
+        self.tab_reg.grid_rowconfigure(0, weight=1)
+        
+        # ========== AUTH FRAME (Shown first) ==========
+        self.frame_reg_auth = ctk.CTkFrame(self.tab_reg, fg_color="transparent")
+        self.frame_reg_auth.grid(row=0, column=0, sticky="nsew")
+        self.frame_reg_auth.grid_columnconfigure(0, weight=1)
+        self.frame_reg_auth.grid_rowconfigure(0, weight=1)
+        
+        # Center container
+        auth_container = ctk.CTkFrame(self.frame_reg_auth, fg_color="#1e1e1e", corner_radius=15)
+        auth_container.place(relx=0.5, rely=0.5, anchor="center")
+        
+        # Header
+        auth_header = ctk.CTkFrame(auth_container, height=80, corner_radius=0, fg_color="#2c3e50")
+        auth_header.pack(fill="x", pady=(0, 0))
+        auth_header.pack_propagate(False)
+        
+        ctk.CTkLabel(auth_header, text="🔒 SECURITY AUTHENTICATION",
+                     font=("Arial Black", 18), text_color="#3498db").pack(expand=True)
+        
+        # Content
+        auth_content = ctk.CTkFrame(auth_container, fg_color="transparent")
+        auth_content.pack(fill="both", expand=True, padx=40, pady=30)
+        
+        ctk.CTkLabel(auth_content, text="Area ini memerlukan autentikasi.",
+                     font=("Arial", 13), text_color="#bdc3c7").pack(pady=(0, 5))
+        ctk.CTkLabel(auth_content, text="Masukkan password untuk mengakses fitur registrasi dokumen.",
+                     font=("Arial", 11), text_color="#7f8c8d").pack(pady=(0, 25))
+        
+        # Password entry frame
+        entry_frame = ctk.CTkFrame(auth_content, fg_color="#2c3e50", corner_radius=10)
+        entry_frame.pack(fill="x", pady=10)
+        
+        ctk.CTkLabel(entry_frame, text="🔑", font=("Arial", 24)).pack(side="left", padx=(15, 10))
+        
+        self.reg_password_entry = ctk.CTkEntry(entry_frame, placeholder_text="Enter password...",
+                                               show="●", width=300, height=45, font=("Arial", 14),
+                                               border_width=0, fg_color="transparent")
+        self.reg_password_entry.pack(side="left", padx=(5, 10), fill="x", expand=True)
+        
+        # Toggle visibility button
+        self.reg_show_password = ctk.BooleanVar(value=False)
+        self.reg_toggle_btn = ctk.CTkButton(entry_frame, text="👁", width=45, height=45,
+                                            fg_color="transparent", hover_color="#34495e",
+                                            command=self.toggle_reg_password_visibility, 
+                                            font=("Arial", 18))
+        self.reg_toggle_btn.pack(side="right", padx=10)
+        
+        # Error message label (hidden initially)
+        self.lbl_auth_error = ctk.CTkLabel(auth_content, text="", 
+                                           font=("Arial", 11), text_color="#e74c3c")
+        self.lbl_auth_error.pack(pady=(5, 0))
+        
+        # Verify button
+        self.btn_reg_verify = ctk.CTkButton(auth_content, text="🔓 VERIFY & ACCESS",
+                                            height=50, width=280,
+                                            font=("Arial Black", 14),
+                                            fg_color="#27ae60", hover_color="#2ecc71",
+                                            command=self.verify_registration_access)
+        self.btn_reg_verify.pack(pady=(25, 10))
+        
+        # Bind Enter key
+        self.reg_password_entry.bind("<Return>", lambda e: self.verify_registration_access())
+        
+        # ========== REGISTRATION CONTENT FRAME (Hidden initially) ==========
+        self.frame_reg_content = ctk.CTkFrame(self.tab_reg, fg_color="transparent")
+        self.frame_reg_content.grid_columnconfigure(0, weight=1)
+        
+        # Authenticated header
+        auth_status_frame = ctk.CTkFrame(self.frame_reg_content, fg_color="#27ae60", height=40)
+        auth_status_frame.grid(row=0, column=0, sticky="ew", padx=20, pady=(10, 0))
+        
+        status_inner = ctk.CTkFrame(auth_status_frame, fg_color="transparent")
+        status_inner.pack(fill="x", padx=10, pady=8)
+        
+        ctk.CTkLabel(status_inner, text="✓ AUTHENTICATED", 
+                     font=("Arial Black", 11), text_color="white").pack(side="left")
+        
+        self.btn_reg_lock = ctk.CTkButton(status_inner, text="🔒 LOCK", 
+                                          width=80, height=28,
+                                          fg_color="#1e8449", hover_color="#145a32",
+                                          font=("Arial", 10, "bold"),
+                                          command=self.lock_registration)
+        self.btn_reg_lock.pack(side="right")
         
         # Info banner
-        info_frame = ctk.CTkFrame(self.tab_reg, fg_color="#2c3e50")
-        info_frame.grid(row=0, column=0, padx=20, pady=10, sticky="ew")
+        info_frame = ctk.CTkFrame(self.frame_reg_content, fg_color="#2c3e50")
+        info_frame.grid(row=1, column=0, padx=20, pady=10, sticky="ew")
         ctk.CTkLabel(info_frame, text="UNGGAH FILE ASLI/ORIGINAL KE DATABASE LOKAL.",
                      font=("Arial", 12, "bold")).pack(pady=10)
         
         # Upload button
-        self.btn_reg_upload = ctk.CTkButton(self.tab_reg, text="📂 PILIH FILE ASLI (ORIGINAL)",
+        self.btn_reg_upload = ctk.CTkButton(self.frame_reg_content, text="📂 PILIH FILE ASLI",
                                            command=self.reg_select_file, height=40, font=("Arial", 14))
-        self.btn_reg_upload.grid(row=1, column=0, padx=20, pady=20)
+        self.btn_reg_upload.grid(row=2, column=0, padx=20, pady=20)
         
-        self.lbl_reg_filename = ctk.CTkLabel(self.tab_reg, text="Tidak ada file dipilih", font=("Arial", 12))
-        self.lbl_reg_filename.grid(row=2, column=0)
+        self.lbl_reg_filename = ctk.CTkLabel(self.frame_reg_content, text="Tidak ada file dipilih", font=("Arial", 12))
+        self.lbl_reg_filename.grid(row=3, column=0)
         
         # Input frame
-        self.frame_reg_input = ctk.CTkFrame(self.tab_reg)
-        self.frame_reg_input.grid(row=3, column=0, padx=20, pady=20)
+        self.frame_reg_input = ctk.CTkFrame(self.frame_reg_content)
+        self.frame_reg_input.grid(row=4, column=0, padx=20, pady=20)
         
         ctk.CTkLabel(self.frame_reg_input, text="Deskripsi/Catatan File:", anchor="w").pack(fill="x", padx=10, pady=5)
         self.entry_reg_desc = ctk.CTkEntry(self.frame_reg_input, width=400,
@@ -220,9 +213,49 @@ class MainWindow:
         self.lbl_reg_hash_preview.pack(pady=5)
         
         # Save button
-        self.btn_reg_save = ctk.CTkButton(self.tab_reg, text="SIMPAN KE DATABASE",
+        self.btn_reg_save = ctk.CTkButton(self.frame_reg_content, text="SIMPAN KE DATABASE",
                                          command=self.reg_save_action, state="disabled", fg_color="green")
-        self.btn_reg_save.grid(row=4, column=0, pady=20)
+        self.btn_reg_save.grid(row=5, column=0, pady=20)
+    
+    def toggle_reg_password_visibility(self):
+        """Toggle password visibility in registration auth."""
+        if self.reg_show_password.get():
+            self.reg_password_entry.configure(show="●")
+            self.reg_toggle_btn.configure(text="👁")
+            self.reg_show_password.set(False)
+        else:
+            self.reg_password_entry.configure(show="")
+            self.reg_toggle_btn.configure(text="👁‍🗨")
+            self.reg_show_password.set(True)
+    
+    def verify_registration_access(self):
+        """Verify password and show registration content."""
+        password = self.reg_password_entry.get()
+        
+        if not password:
+            self.lbl_auth_error.configure(text="Password tidak boleh kosong.")
+            return
+        
+        # Verify password
+        if self.orchestrator.verify_baseline_password(password):
+            self.reg_authenticated = True
+            self.lbl_auth_error.configure(text="")
+            self.reg_password_entry.delete(0, "end")
+            
+            # Hide auth frame, show content frame
+            self.frame_reg_auth.grid_forget()
+            self.frame_reg_content.grid(row=0, column=0, sticky="nsew")
+        else:
+            self.lbl_auth_error.configure(text="Password salah. Akses ditolak.")
+            self.reg_password_entry.delete(0, "end")
+            self.reg_password_entry.focus()
+    
+    def lock_registration(self):
+        """Lock registration and show auth screen."""
+        self.reg_authenticated = False
+        self.frame_reg_content.grid_forget()
+        self.frame_reg_auth.grid(row=0, column=0, sticky="nsew")
+        self.reg_password_entry.focus()
     
     def setup_verification_tab(self):
         """Setup verification tab UI."""
@@ -233,9 +266,9 @@ class MainWindow:
         self.ver_sidebar = ctk.CTkFrame(self.tab_ver, width=250)
         self.ver_sidebar.grid(row=0, column=0, sticky="nsew", padx=10, pady=10)
         
-        ctk.CTkLabel(self.ver_sidebar, text="INPUT FILE", font=("Arial", 14, "bold")).pack(pady=10)
+        ctk.CTkLabel(self.ver_sidebar, text="INPUT DOKUMEN", font=("Arial", 14, "bold")).pack(pady=10)
         
-        self.btn_ver_upload = ctk.CTkButton(self.ver_sidebar, text="📂 BUKA FILE",
+        self.btn_ver_upload = ctk.CTkButton(self.ver_sidebar, text="📂 BUKA DOKUMEN",
                                            command=self.ver_select_file)
         self.btn_ver_upload.pack(padx=20, pady=10)
         
@@ -257,7 +290,7 @@ class MainWindow:
         self.frame_verdict.grid(row=0, column=0, sticky="ew", pady=10)
         
         ctk.CTkLabel(self.frame_verdict, text="STATUS VERIFIKASI:", font=("Arial", 12)).pack(anchor="w")
-        self.lbl_verdict = ctk.CTkLabel(self.frame_verdict, text="MENUNGGU FILE...",
+        self.lbl_verdict = ctk.CTkLabel(self.frame_verdict, text="MENUNGGU DOKUMEN...",
                                        font=("Arial Black", 24), text_color="gray")
         self.lbl_verdict.pack(anchor="w")
         
@@ -271,7 +304,7 @@ class MainWindow:
         self.lbl_db_result.pack(anchor="w", padx=10, pady=5)
         
         # report
-        ctk.CTkLabel(self.ver_main, text="Analisis Forensik Mendalam:",
+        ctk.CTkLabel(self.ver_main, text="Hasil Analisis Forensik:",
                  font=("Arial", 12, "bold")).grid(row=2, column=0, sticky="w", padx=10)
         self.txt_ver_report = ctk.CTkTextbox(self.ver_main, height=300, font=("Consolas", 12))
         self.txt_ver_report.grid(row=3, column=0, sticky="nsew", padx=10, pady=10)
@@ -303,7 +336,7 @@ class MainWindow:
         # Launch button
         self.btn_launch_compare = ctk.CTkButton(
             self.tab_cmp,
-            text="🚀 BUKA COMPARISON TOOL",
+            text="BUKA COMPARISON TOOL",
             height=60,
             font=("Arial Black", 16),
             fg_color="#9b59b6",
@@ -404,15 +437,15 @@ class MainWindow:
             self.display_image_ver(self.current_ver_image)
             self.btn_ver_ela.configure(state="normal", fg_color="#c0392b")
         else:
-            self.ver_preview_label.configure(image=None, text="Dokumen PDF")
+            self.ver_preview_label.configure(image=None, text="Dokumen PDF/DOCX")
             self.btn_ver_ela.configure(state="disabled", fg_color="gray")
 
         # Update database info
         if results["db_match"]:
             db_msg = (
-                "COCOK! Ditemukan di Database.\n"
+                "Hash Sesuai! Ditemukan di Database.\n"
                 f"File Asli: {results['db_match']['filename']}\n"
-                f"Desc: {results['db_match']['description']}\n"
+                f"Deskripsi: {results['db_match']['description']}\n"
                 f"Terdaftar: {results['db_match']['registered_at']}"
             )
             self.frame_db_info.configure(border_color="#2ecc71")
@@ -478,7 +511,7 @@ class MainWindow:
             self.ver_showing_ela = False
         else:
             self.display_image_ver(self.current_ver_ela)
-            self.btn_ver_ela.configure(text="🔙 KEMBALI KE ASLI")
+            self.btn_ver_ela.configure(text="KEMBALI KE ASLI")
             self.ver_showing_ela = True
 
     def show_message(self, msg_type, title, message):
