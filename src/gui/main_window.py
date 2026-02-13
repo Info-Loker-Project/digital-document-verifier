@@ -48,11 +48,11 @@ class MainWindow:
         
         self.tab_reg = self.tabview.add("REGISTRASI DOKUMEN")
         self.tab_ver = self.tabview.add("VERIFIKASI DOKUMEN")
-        self.tab_cmp = self.tabview.add("PERBANDINGAN FILE")
+        # self.tab_cmp = self.tabview.add("PERBANDINGAN FILE")
         
         self.setup_registration_tab()
         self.setup_verification_tab()
-        self.setup_comparison_tab()  # NEW
+        # self.setup_comparison_tab()  # NEW
     
     def setup_registration_tab(self):
         """Setup registration tab UI with authentication screen."""
@@ -503,7 +503,7 @@ class MainWindow:
             content_frame,
             text="OK",
             width=200,
-            height=40,
+            height=100,
             fg_color=color["bg"],
             hover_color=color["bg"],
             font=("Arial", 12, "bold"),
