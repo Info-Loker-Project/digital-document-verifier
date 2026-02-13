@@ -17,15 +17,66 @@ class HashCalculator:
         self.db_file = db_file
         self.ensure_database_exists()
     
+    def _get_default_db_structure(self):
+        """Get default database structure.
+        
+        Returns:
+            dict: Default database structure
+        """
+        default_password = "military123"
+        return {
+            "baseline_password": hashlib.sha256(default_password.encode()).hexdigest(),
+            "files": {}
+        }
+    
     def ensure_database_exists(self):
-        """Create database file if it doesn't exist."""
+        """Create database file if it doesn't exist or is invalid."""
+        needs_init = False
+        
+        # Check if file doesn't exist
         if not os.path.exists(self.db_file):
-            default_password = "military123"
+            needs_init = True
+        else:
+            # Check if file is empty or invalid JSON
+            try:
+                with open(self.db_file, 'r') as f:
+                    content = f.read().strip()
+                    if not content:
+                        needs_init = True
+                    else:
+                        # Validate JSON structure
+                        data = json.loads(content)
+                        if "baseline_password" not in data or "files" not in data:
+                            needs_init = True
+            except (json.JSONDecodeError, Exception):
+                needs_init = True
+        
+        # Initialize database if needed
+        if needs_init:
             with open(self.db_file, 'w') as f:
-                json.dump({
-                    "baseline_password": hashlib.sha256(default_password.encode()).hexdigest(),
-                    "files": {}
-                }, f, indent=4)
+                json.dump(self._get_default_db_structure(), f, indent=4)
+            print(f"Database initialized: {self.db_file}")
+    
+    def _load_db(self):
+        """Load database safely.
+        
+        Returns:
+            dict: Database contents
+        """
+        try:
+            with open(self.db_file, 'r') as f:
+                content = f.read().strip()
+                if not content:
+                    # File is empty, reinitialize
+                    self.ensure_database_exists()
+                    with open(self.db_file, 'r') as f2:
+                        return json.load(f2)
+                return json.loads(content)
+        except (json.JSONDecodeError, Exception) as e:
+            print(f"DB Load Error: {e}, reinitializing...")
+            self.ensure_database_exists()
+            with open(self.db_file, 'r') as f:
+                return json.load(f)
     
     def save_hash_to_db(self, file_hash, filename, description):
         """Save file hash to database.
@@ -39,8 +90,7 @@ class HashCalculator:
             bool: True if successful
         """
         try:
-            with open(self.db_file, 'r') as f:
-                data = json.load(f)
+            data = self._load_db()
             
             data["files"][file_hash] = {
                 "filename": filename,
@@ -53,7 +103,7 @@ class HashCalculator:
             
             return True
         except Exception as e:
-            print(f"DB Error: {e}")
+            print(f"DB Save Error: {e}")
             return False
     
     def check_hash_in_db(self, file_hash):
@@ -66,10 +116,10 @@ class HashCalculator:
             dict or None: File information if found
         """
         try:
-            with open(self.db_file, 'r') as f:
-                data = json.load(f)
+            data = self._load_db()
             return data["files"].get(file_hash)
-        except:
+        except Exception as e:
+            print(f"DB Check Error: {e}")
             return None
     
     def verify_password(self, password):
@@ -82,10 +132,9 @@ class HashCalculator:
             bool: True if password is correct
         """
         try:
-            with open(self.db_file, 'r') as f:
-                data = json.load(f)
-            
+            data = self._load_db()
             input_hash = hashlib.sha256(password.encode()).hexdigest()
-            return input_hash == data["baseline_password"]
-        except:
+            return input_hash == data.get("baseline_password", "")
+        except Exception as e:
+            print(f"Password Verify Error: {e}")
             return False
