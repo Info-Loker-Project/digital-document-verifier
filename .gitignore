@@ -3,3 +3,6 @@ venv/
 __pycache__/
 *.pyc
 database_hash.json
+dist
+build
+*.spec
