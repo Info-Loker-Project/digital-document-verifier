@@ -253,7 +253,7 @@ class MainWindow:
         # Database info
         self.frame_db_info = ctk.CTkFrame(self.ver_main, border_width=2, border_color="gray")
         self.frame_db_info.grid(row=1, column=0, sticky="ew", padx=10, pady=10)
-        ctk.CTkLabel(self.frame_db_info, text="PENCARIAN DATABASE:",
+        ctk.CTkLabel(self.frame_db_info, text="PENCOCOKAN HASHING:",
                  font=("Arial", 12, "bold")).pack(anchor="w", padx=10, pady=5)
         self.lbl_db_result = ctk.CTkLabel(self.frame_db_info, text="-",
                                      font=("Consolas", 12), justify="left")
@@ -383,8 +383,8 @@ class MainWindow:
             self.frame_db_info.configure(border_color="#2ecc71")
         else:
             db_msg = (
-                "TIDAK DITEMUKAN DI DATABASE.\n"
-                "File ini tidak terdaftar atau telah dimodifikasi dari aslinya."
+                "FILE TERMANIPULASI.\n"
+                "File ini telah dimodifikasi dan hash dengan dokumen asli tidak cocok"
             )
             self.frame_db_info.configure(border_color="#e74c3c")
 
@@ -394,20 +394,16 @@ class MainWindow:
         verdict_colors = {
             "AUTHENTIC": "#2ecc71",
             "MANIPULATED": "#e74c3c",
-            "COMPRESSED": "orange",
-            "UNKNOWN": "yellow",
         }
 
         verdict_text = {
             "AUTHENTIC": "AUTHENTIC (VERIFIED)",
             "MANIPULATED": "MANIPULATED (FORENSIC FAIL)",
-            "COMPRESSED": "UNKNOWN (WA COMPRESSION)",
-            "UNKNOWN": "UNKNOWN (NOT FOUND)",
         }
 
         self.lbl_verdict.configure(
-            text=verdict_text.get(results["verdict"], "UNKNOWN"),
-            text_color=verdict_colors.get(results["verdict"], "gray"),
+            text=verdict_text.get(results["verdict"], "MANIPULATED"),
+            text_color=verdict_colors.get(results["verdict"], "#e74c3c"),
         )
 
         # Generate report
