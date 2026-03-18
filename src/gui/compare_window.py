@@ -212,7 +212,7 @@ class CompareWindow(ctk.CTkToplevel):
         """Display comparison results."""
         result = self.comparison_result
         
-        if result["identical_hash"]:
+        if result["identical_hash"] and not result.get("pdf_content_comparison"):
             self.lbl_similarity.configure(text="Similarity: 100% (IDENTICAL)", 
                                          text_color="#2ecc71")
             self.txt_details.delete("1.0", "end")
@@ -225,6 +225,66 @@ class CompareWindow(ctk.CTkToplevel):
         report += f"Hash 1: {result['hash1']}\n\n"
         report += f"File 2: {result['file2']}\n"
         report += f"Hash 2: {result['hash2']}\n\n"
+
+        # PDF content-based comparison results
+        if result.get("pdf_content_comparison"):
+            pdf_cmp = result["pdf_content_comparison"]
+
+            if pdf_cmp.get("error"):
+                report += f"[PDF CONTENT ANALYSIS FAILED]\n"
+                report += f"Reason: {pdf_cmp['error']}\n\n"
+                self.lbl_similarity.configure(
+                    text="Authenticity: N/A",
+                    text_color="gray"
+                )
+            else:
+                authenticity = pdf_cmp.get("authenticity_percentage", 0.0)
+                manipulation = pdf_cmp.get("manipulation_percentage", 0.0)
+                total_segments = pdf_cmp.get("total_segments", 0)
+                modified_segments = pdf_cmp.get("modified_segments", 0)
+                modified_segments_weighted = pdf_cmp.get("modified_segments_weighted", 0.0)
+
+                score_color = "#2ecc71" if authenticity >= 90 else ("#f39c12" if authenticity >= 70 else "#e74c3c")
+                self.lbl_similarity.configure(
+                    text=f"Authenticity: {authenticity:.2f}% | Manipulation: {manipulation:.2f}%",
+                    text_color=score_color
+                )
+
+                report += "[PDF CONTENT HASH ANALYSIS]\n"
+                report += f"Total Segments: {total_segments}\n"
+                report += f"Modified Segments: {modified_segments}\n"
+                report += f"Weighted Modified Segments: {modified_segments_weighted:.2f}\n"
+                report += f"Authenticity Score: {authenticity:.2f}%\n"
+                report += f"Manipulation Score: {manipulation:.2f}%\n\n"
+
+                report += "[PAGE INTEGRITY REPORT]\n"
+                for page_item in pdf_cmp.get("page_integrity", []):
+                    report += (
+                        f"  • Page {page_item.get('page_no', '?')}: "
+                        f"{page_item.get('authenticity_percentage', 0.0):.2f}% authentic "
+                        f"({page_item.get('manipulation_percentage', 0.0):.2f}% manipulated)\n"
+                    )
+
+                manipulated_sections = pdf_cmp.get("manipulated_sections", [])
+                if manipulated_sections:
+                    report += "\n[MANIPULATED SECTIONS]\n"
+                    for idx, section in enumerate(manipulated_sections[:20], 1):
+                        report += (
+                            f"  {idx}. Page {section.get('page_no', '?')} -> "
+                            f"{section.get('label', 'Unknown Segment')} "
+                            f"[{section.get('status', 'modified')}]\n"
+                        )
+                        explanation = section.get("explanation")
+                        if explanation:
+                            report += f"     Reason: {explanation}\n"
+
+                    if len(manipulated_sections) > 20:
+                        report += f"  ... and {len(manipulated_sections) - 20} more manipulated sections\n"
+                else:
+                    report += "\n[NO CONTENT MANIPULATION DETECTED]\n"
+
+                # PDF currently does not render bbox-level overlay in this UI implementation.
+                self.viz_canvas.configure(text="[PDF visualization not available in this mode]", image=None)
         
         # Image comparison results
         if result.get("image_comparison"):
@@ -304,7 +364,9 @@ class CompareWindow(ctk.CTkToplevel):
                     report += f"Block count difference: {blk_cmp['block_count_diff']}\n"
         
         # If no similarity was set, set default
-        if not hasattr(self.lbl_similarity, 'cget') or "N/A" in self.lbl_similarity.cget("text"):
+        if (not result.get("pdf_content_comparison")) and (
+            not hasattr(self.lbl_similarity, 'cget') or "N/A" in self.lbl_similarity.cget("text")
+        ):
             if result.get("image_comparison") and result["image_comparison"].get("similarity_percentage"):
                 similarity = result["image_comparison"]["similarity_percentage"]
                 self.lbl_similarity.configure(
@@ -323,7 +385,7 @@ class CompareWindow(ctk.CTkToplevel):
         # Display visualization if available
         if result.get("visualization"):
             self.update_visualization()
-        else:
+        elif not result.get("pdf_content_comparison"):
             self.viz_canvas.configure(text="[No visualization available]")
     
     def update_visualization(self):

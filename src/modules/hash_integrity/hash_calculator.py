@@ -77,26 +77,59 @@ class HashCalculator:
             self.ensure_database_exists()
             with open(self.db_file, 'r') as f:
                 return json.load(f)
+
+    def get_all_registered_files(self):
+        """Get all registered baseline entries.
+
+        Returns:
+            list: List of dict entries with hash and metadata
+        """
+        try:
+            data = self._load_db()
+            files = data.get("files", {})
+            return [
+                {
+                    "file_hash": file_hash,
+                    **(meta if isinstance(meta, dict) else {})
+                }
+                for file_hash, meta in files.items()
+            ]
+        except Exception as e:
+            print(f"DB List Error: {e}")
+            return []
     
-    def save_hash_to_db(self, file_hash, filename, description):
+    def save_hash_to_db(self, file_hash, filename, description, baseline_path=None, hashes=None):
         """Save file hash to database.
         
         Args:
             file_hash (str): SHA-256 hash
             filename (str): Original filename
             description (str): File description
+            baseline_path (str, optional): Stored baseline file path
+            hashes (dict, optional): Additional hash algorithms
             
         Returns:
             bool: True if successful
         """
         try:
             data = self._load_db()
-            
-            data["files"][file_hash] = {
+
+            entry = {
                 "filename": filename,
                 "description": description,
                 "registered_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             }
+
+            if hashes:
+                entry["hashes"] = hashes
+            if baseline_path:
+                entry["baseline_path"] = baseline_path
+
+            # Merge with existing entry to preserve additional fields.
+            if file_hash in data["files"] and isinstance(data["files"][file_hash], dict):
+                data["files"][file_hash].update(entry)
+            else:
+                data["files"][file_hash] = entry
             
             with open(self.db_file, 'w') as f:
                 json.dump(data, f, indent=4)

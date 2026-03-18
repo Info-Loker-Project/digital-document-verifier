@@ -48,11 +48,11 @@ class MainWindow:
         
         self.tab_reg = self.tabview.add("REGISTRASI DOKUMEN")
         self.tab_ver = self.tabview.add("VERIFIKASI DOKUMEN")
-        # self.tab_cmp = self.tabview.add("PERBANDINGAN FILE")
+        self.tab_cmp = self.tabview.add("PERBANDINGAN FILE")
         
         self.setup_registration_tab()
         self.setup_verification_tab()
-        # self.setup_comparison_tab()  # NEW
+        self.setup_comparison_tab()
     
     def setup_registration_tab(self):
         """Setup registration tab UI with authentication screen."""
@@ -373,7 +373,27 @@ class MainWindow:
             self.btn_ver_ela.configure(state="disabled", fg_color="gray")
 
         # Update database info
-        if results["db_match"]:
+        content_analysis = results.get("content_analysis")
+        if content_analysis and not content_analysis.get("error"):
+            manipulation = float(content_analysis.get("manipulation_percentage", 100.0))
+            authenticity = float(content_analysis.get("authenticity_percentage", 0.0))
+            baseline_name = content_analysis.get("baseline_filename", "Unknown")
+
+            db_msg = (
+                "Pencocokan berbasis KONTEN PDF (bukan hash file).\n"
+                f"Baseline: {baseline_name}\n"
+                f"Authenticity: {authenticity:.2f}%\n"
+                f"Manipulation: {manipulation:.2f}%"
+            )
+            self.frame_db_info.configure(border_color="#2ecc71" if manipulation <= 0 else "#e74c3c")
+        elif content_analysis and content_analysis.get("error"):
+            db_msg = (
+                "Pencocokan konten PDF tidak tersedia.\n"
+                f"Alasan: {content_analysis.get('error')}\n"
+                "Silakan registrasikan dokumen baseline asli terlebih dahulu."
+            )
+            self.frame_db_info.configure(border_color="#f39c12")
+        elif results["db_match"]:
             db_msg = (
                 "Hash Sesuai! Ditemukan di Database.\n"
                 f"File Asli: {results['db_match']['filename']}\n"
@@ -401,13 +421,64 @@ class MainWindow:
             "MANIPULATED": "MANIPULATED (FORENSIC FAIL)",
         }
 
+        verdict_label = verdict_text.get(results["verdict"], "MANIPULATED")
+        if results["verdict"] == "MANIPULATED" and content_analysis and not content_analysis.get("error"):
+            verdict_label = (
+                "MANIPULATED (FORENSIC FAIL) "
+                f"[{content_analysis.get('manipulation_percentage', 0.0):.2f}%]"
+            )
+        elif results["verdict"] == "MANIPULATED":
+            verdict_label = "MANIPULATED (FORENSIC FAIL) [N/A]"
+        elif results["verdict"] == "AUTHENTIC" and content_analysis and not content_analysis.get("error"):
+            verdict_label = (
+                "AUTHENTIC (VERIFIED) "
+                f"[{content_analysis.get('authenticity_percentage', 100.0):.2f}%]"
+            )
+
         self.lbl_verdict.configure(
-            text=verdict_text.get(results["verdict"], "MANIPULATED"),
+            text=verdict_label,
             text_color=verdict_colors.get(results["verdict"], "#e74c3c"),
         )
 
         # Generate report
         report = f"SHA-256: {results['hash']}\n\n"
+
+        if content_analysis and not content_analysis.get("error"):
+            report += "[PDF CONTENT-BASED INTEGRITY]\n"
+            report += f"Baseline: {content_analysis.get('baseline_filename', 'Unknown')}\n"
+            report += f"Authenticity Score: {content_analysis.get('authenticity_percentage', 0.0):.2f}%\n"
+            report += f"Manipulation Score: {content_analysis.get('manipulation_percentage', 0.0):.2f}%\n"
+            report += f"Total Segments: {content_analysis.get('total_segments', 0)}\n"
+            report += f"Modified Segments: {content_analysis.get('modified_segments', 0)}\n\n"
+
+            page_items = content_analysis.get("page_integrity", [])
+            if page_items:
+                report += "[PAGE INTEGRITY]\n"
+                for item in page_items:
+                    report += (
+                        f"- Page {item.get('page_no', '?')}: "
+                        f"{item.get('authenticity_percentage', 0.0):.2f}% authentic "
+                        f"({item.get('manipulation_percentage', 0.0):.2f}% manipulated)\n"
+                    )
+                report += "\n"
+
+            sections = content_analysis.get("manipulated_sections", [])
+            if sections:
+                report += "[MANIPULATED SECTIONS]\n"
+                for idx, section in enumerate(sections[:10], 1):
+                    report += (
+                        f"{idx}. Page {section.get('page_no', '?')} -> "
+                        f"{section.get('label', 'Unknown Segment')} "
+                        f"[{section.get('status', 'modified')}]\n"
+                    )
+                if len(sections) > 10:
+                    report += f"... dan {len(sections) - 10} section lainnya\n"
+                report += "\n"
+        elif content_analysis and content_analysis.get("error"):
+            report += "[PDF CONTENT-BASED INTEGRITY]\n"
+            report += f"Error: {content_analysis.get('error')}\n"
+            report += "Persentase manipulasi belum bisa dihitung tanpa baseline PDF asli.\n\n"
+
         report += f"[METADATA ANALYSIS]\n{results['metadata']}\n"
 
         if results["risk_flags"]:

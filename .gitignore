@@ -6,3 +6,4 @@ database_hash.json
 dist
 build
 *.spec
+baseline_files/

@@ -1,4 +1,8 @@
 """Orchestrates all forensic modules."""
+import os
+import hashlib
+import shutil
+
 from ..hash_integrity import HashCalculator, HashSegmentation
 from ..document_compare import CompareEngine
 from ..metadata_forensics import MetadataExtractor
@@ -23,6 +27,110 @@ class ForensicOrchestrator:
         self.hash_seg = HashSegmentation()
         self.compare = CompareEngine()
         self.metadata = MetadataExtractor()
+
+    def _resolve_baseline_path(self, baseline_path):
+        """Resolve baseline path from database entry to absolute path."""
+        if not baseline_path:
+            return None
+        normalized = os.path.normpath(baseline_path)
+        if os.path.isabs(normalized):
+            return normalized
+        return os.path.abspath(normalized)
+
+    @staticmethod
+    def _build_hash_profile(filepath, sha256_hash=None):
+        """Build multi-hash profile for storage/reporting."""
+        with open(filepath, "rb") as f:
+            file_bytes = f.read()
+
+        return {
+            "md5": hashlib.md5(file_bytes).hexdigest(),
+            "sha1": hashlib.sha1(file_bytes).hexdigest(),
+            "sha256": sha256_hash or hashlib.sha256(file_bytes).hexdigest(),
+            "sha512": hashlib.sha512(file_bytes).hexdigest(),
+        }
+
+    def _store_baseline_copy(self, filepath, file_hash):
+        """Copy baseline file to local baseline storage and return target path."""
+        baseline_dir = "baseline_files"
+        os.makedirs(baseline_dir, exist_ok=True)
+
+        filename = get_filename(filepath)
+        safe_name = filename.replace("\\", "_").replace("/", "_")
+        baseline_filename = f"{file_hash}_{safe_name}"
+        baseline_path = os.path.join(baseline_dir, baseline_filename)
+        shutil.copy2(filepath, baseline_path)
+        return baseline_path
+
+    def _recover_missing_baseline_if_possible(self, filepath, file_hash, db_match):
+        """Recover missing baseline file if uploaded file is an exact DB match."""
+        if not db_match:
+            return
+
+        existing_baseline = self._resolve_baseline_path(db_match.get("baseline_path"))
+        if existing_baseline and os.path.exists(existing_baseline):
+            return
+
+        try:
+            baseline_path = self._store_baseline_copy(filepath, file_hash)
+            hashes = self._build_hash_profile(filepath, sha256_hash=file_hash)
+            self.hash_calc.save_hash_to_db(
+                file_hash,
+                db_match.get("filename", get_filename(filepath)),
+                db_match.get("description", "Recovered baseline"),
+                baseline_path=baseline_path,
+                hashes=hashes,
+            )
+        except Exception as e:
+            print(f"Baseline recovery failed: {e}")
+
+    def _analyze_pdf_content_against_baseline(self, filepath):
+        """Compare uploaded PDF content against the best registered PDF baseline."""
+        registered = self.hash_calc.get_all_registered_files()
+        if not registered:
+            return {
+                "error": "No baseline documents registered"
+            }
+
+        candidate_profile = self.hash_seg.extract_pdf_content_hashes(filepath)
+        if candidate_profile.get("error"):
+            return {
+                "error": candidate_profile["error"]
+            }
+
+        best_result = None
+
+        for entry in registered:
+            baseline_name = (entry.get("filename") or "").lower()
+            if not baseline_name.endswith(".pdf"):
+                continue
+
+            baseline_path = self._resolve_baseline_path(entry.get("baseline_path"))
+            if not baseline_path or not os.path.exists(baseline_path):
+                continue
+
+            baseline_profile = self.hash_seg.extract_pdf_content_hashes(baseline_path)
+            comparison = self.hash_seg.compare_pdf_content_hashes(baseline_profile, candidate_profile)
+            if comparison.get("error"):
+                continue
+
+            comparison["baseline_filename"] = entry.get("filename")
+            comparison["baseline_description"] = entry.get("description")
+            comparison["baseline_path"] = baseline_path
+
+            if best_result is None:
+                best_result = comparison
+                continue
+
+            if comparison.get("authenticity_percentage", 0.0) > best_result.get("authenticity_percentage", 0.0):
+                best_result = comparison
+
+        if best_result is None:
+            return {
+                "error": "No valid PDF baseline file found in database"
+            }
+
+        return best_result
     
     def analyze_file(self, filepath):
         """Perform complete forensic analysis on file.
@@ -38,6 +146,7 @@ class ForensicOrchestrator:
             "filename": get_filename(filepath),
             "hash": calculate_sha256(filepath),
             "db_match": None,
+            "content_analysis": None,
             "metadata": "",
             "risk_flags": [],
             "filename_analysis": [],
@@ -47,6 +156,11 @@ class ForensicOrchestrator:
         
         # 1. Hash verification
         results["db_match"] = self.hash_calc.check_hash_in_db(results["hash"])
+
+        # 1b. PDF content-based verification against stored baseline files
+        if is_pdf_file(filepath):
+            self._recover_missing_baseline_if_possible(filepath, results["hash"], results["db_match"])
+            results["content_analysis"] = self._analyze_pdf_content_against_baseline(filepath)
         
         # 2. Metadata extraction
         if is_image_file(filepath):
@@ -62,7 +176,13 @@ class ForensicOrchestrator:
         results["filename_analysis"] = self.metadata.analyze_filename(results["filename"])
         
         # 4. Determine verdict
-        if results["db_match"]:
+        if results.get("content_analysis") and not results["content_analysis"].get("error"):
+            manipulation = float(results["content_analysis"].get("manipulation_percentage", 100.0))
+            if manipulation <= 0.0:
+                results["verdict"] = "AUTHENTIC"
+            else:
+                results["verdict"] = "MANIPULATED"
+        elif results["db_match"]:
             results["verdict"] = "AUTHENTIC"
         elif results["risk_flags"]:
             results["verdict"] = "MANIPULATED"
@@ -90,13 +210,16 @@ class ForensicOrchestrator:
             "hash2": calculate_sha256(file2_path),
             "identical_hash": False,
             "block_comparison": None,
-            "image_comparison": None
+            "image_comparison": None,
+            "pdf_content_comparison": None,
         }
         
         # Quick hash check
         results["identical_hash"] = results["hash1"] == results["hash2"]
-        
-        if results["identical_hash"]:
+
+        # For PDFs, keep running content-based analysis even if file hash is identical
+        # so UI can always display authenticity/manipulation percentage.
+        if results["identical_hash"] and not (is_pdf_file(file1_path) and is_pdf_file(file2_path)):
             return results
         
         # Image-specific comparison
@@ -132,6 +255,19 @@ class ForensicOrchestrator:
                     "identical": False,
                     "reason": f"Error: {str(e)}"
                 }
+
+        # PDF content-based comparison
+        if is_pdf_file(file1_path) and is_pdf_file(file2_path):
+            try:
+                profile1 = self.hash_seg.extract_pdf_content_hashes(file1_path)
+                profile2 = self.hash_seg.extract_pdf_content_hashes(file2_path)
+                results["pdf_content_comparison"] = self.hash_seg.compare_pdf_content_hashes(profile1, profile2)
+            except Exception as e:
+                print(f"PDF content comparison error: {e}")
+                results["pdf_content_comparison"] = {
+                    "identical": False,
+                    "error": f"Error: {str(e)}"
+                }
         
         # Generic byte-level block comparison
         try:
@@ -164,14 +300,32 @@ class ForensicOrchestrator:
         if not file_hash:
             return {"success": False, "error": "Failed to calculate hash"}
         
-        # Save to database
         filename = get_filename(filepath)
-        success = self.hash_calc.save_hash_to_db(file_hash, filename, description)
+
+        try:
+            baseline_path = self._store_baseline_copy(filepath, file_hash)
+        except Exception as e:
+            return {"success": False, "error": f"Failed to store baseline file: {e}"}
+
+        try:
+            all_hashes = self._build_hash_profile(filepath, sha256_hash=file_hash)
+        except Exception as e:
+            return {"success": False, "error": f"Failed to read file for hash profile: {e}"}
+
+        # Save to database
+        success = self.hash_calc.save_hash_to_db(
+            file_hash,
+            filename,
+            description,
+            baseline_path=baseline_path,
+            hashes=all_hashes,
+        )
         
         return {
             "success": success,
             "hash": file_hash,
-            "filename": filename
+            "filename": filename,
+            "baseline_path": baseline_path
         }
     
     def verify_baseline_password(self, password: str) -> bool:
