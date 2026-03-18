@@ -130,6 +130,55 @@ python src/main.py --version
 python -m src.main
 ```
 
+## Build to .exe (Windows)
+
+This project can be packaged into a standalone Windows executable using PyInstaller.
+
+### 1. Activate Virtual Environment
+
+```bash
+venv\Scripts\activate
+```
+
+### 2. Install Build Dependency
+
+```bash
+pip install pyinstaller
+```
+
+### 3. Build Using Existing Spec File (Recommended)
+
+The repository already contains [main.spec](main.spec), so use:
+
+```bash
+pyinstaller main.spec
+```
+
+Build output will be generated in:
+
+- [dist/](dist/) (contains generated executable)
+- [build/](build/) (temporary build artifacts)
+
+### 4. Run the Built Application
+
+```bash
+dist\main.exe
+```
+
+### 5. Clean Rebuild (Optional)
+
+If you need a fresh build:
+
+```bash
+pyinstaller --clean main.spec
+```
+
+### Notes
+
+- The current spec uses `console=False`, so the app runs as a GUI app without terminal window.
+- If antivirus flags the executable, rebuild with the latest PyInstaller and avoid UPX compression if necessary.
+- For distribution, include any required external files (for example [database_hash.json](database_hash.json) and [baseline_files/](baseline_files/)).
+
 ## Project Structure
 
 ```
