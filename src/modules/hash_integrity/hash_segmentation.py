@@ -365,6 +365,58 @@ class HashSegmentation:
         return "; ".join(notes)
 
     @staticmethod
+    def _build_highlight_query(text, max_words=24, max_chars=220):
+        """Build more exact phrase query for PDF search-based highlighting."""
+        if not text:
+            return ""
+
+        raw = text.replace("\r\n", "\n").replace("\r", "\n")
+        lines = [re.sub(r"\s+", " ", line).strip() for line in raw.split("\n") if line.strip()]
+
+        if lines:
+            # Prefer longest extracted line to reduce false positives.
+            longest_line = max(lines, key=len)
+            return longest_line[:max_chars]
+
+        collapsed = re.sub(r"\s+", " ", raw).strip()
+        if not collapsed:
+            return ""
+        words = collapsed.split()
+        return " ".join(words[:max_words])[:max_chars]
+
+    @staticmethod
+    def _build_highlight_query_from_diff(text_a, text_b, min_chars=12, max_chars=220):
+        """Build highlight query from changed phrase(s) between baseline and candidate text."""
+        tokens_a = HashSegmentation._normalize_text(text_a).split()
+        tokens_b = HashSegmentation._normalize_text(text_b).split()
+        if not tokens_b:
+            return ""
+
+        matcher = difflib.SequenceMatcher(None, tokens_a, tokens_b)
+        candidates = []
+
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if tag not in ("replace", "insert"):
+                continue
+
+            changed_piece = " ".join(tokens_b[j1:j2]).strip()
+            if len(changed_piece) >= min_chars:
+                candidates.append(changed_piece[:max_chars])
+
+            # Add tiny context around changed phrase to make matching more stable.
+            context_start = max(0, j1 - 2)
+            context_end = min(len(tokens_b), j2 + 2)
+            contextual_piece = " ".join(tokens_b[context_start:context_end]).strip()
+            if len(contextual_piece) >= min_chars:
+                candidates.append(contextual_piece[:max_chars])
+
+        if candidates:
+            # Prefer longest changed/context phrase for more specific matching.
+            return max(candidates, key=len)
+
+        return ""
+
+    @staticmethod
     def _group_pdf_segments_by_page(profile):
         """Group extracted segments by page and keep only comparable content blocks."""
         grouped = {}
@@ -476,6 +528,7 @@ class HashSegmentation:
                         "similarity": round(similarity * 100, 2),
                         "change_ratio": round(segment_change_ratio, 4),
                         "impact_percentage": round(segment_change_ratio * 100.0, 2),
+                        "highlight_query": "",
                         "explanation": "segment missing or heavily changed",
                     }
                     manipulated_sections.append(change_item)
@@ -507,6 +560,12 @@ class HashSegmentation:
                         "similarity": round(similarity * 100, 2),
                         "change_ratio": round(segment_change_ratio, 4),
                         "impact_percentage": round(segment_change_ratio * 100.0, 2),
+                        "highlight_query": HashSegmentation._build_highlight_query_from_diff(
+                            base_seg.get("original_text", ""),
+                            cand_seg.get("original_text", ""),
+                        ) or HashSegmentation._build_highlight_query(
+                            cand_seg.get("original_text", "")
+                        ),
                         "explanation": diff_summary,
                     }
                     manipulated_sections.append(change_item)
@@ -535,6 +594,9 @@ class HashSegmentation:
                     "similarity": 0.0,
                     "change_ratio": round(segment_change_ratio, 4),
                     "impact_percentage": round(segment_change_ratio * 100.0, 2),
+                    "highlight_query": HashSegmentation._build_highlight_query(
+                        cand_seg.get("original_text", "")
+                    ),
                     "explanation": "new segment inserted",
                 }
                 manipulated_sections.append(change_item)
@@ -564,6 +626,7 @@ class HashSegmentation:
                             "similarity": 0.0,
                             "change_ratio": round(segment_change_ratio, 4),
                             "impact_percentage": round(segment_change_ratio * 100.0, 2),
+                            "highlight_query": "",
                             "explanation": "page-level hash mismatch",
                         }
                         manipulated_sections.append(change_item)
