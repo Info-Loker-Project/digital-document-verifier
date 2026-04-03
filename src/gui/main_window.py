@@ -1,8 +1,12 @@
 """Main window layout and components."""
 import customtkinter as ctk
 from tkinter import filedialog
-from PIL import Image
+from PIL import Image, ImageDraw
 import os
+try:
+    import fitz  # type: ignore[import-not-found]
+except Exception:
+    fitz = None
 
 from ..modules.integration import ForensicOrchestrator
 from ..utils.file_utils import is_image_file, get_filename
@@ -28,6 +32,9 @@ class MainWindow:
         self.current_ver_image = None
         self.current_ver_ela = None
         self.ver_showing_ela = False
+        self.last_verification_results = None
+        self.current_pdf_page_texts = []
+        self.pdf_preview_images = []
         
         # Authentication state
         self.reg_authenticated = False
@@ -48,11 +55,11 @@ class MainWindow:
         
         self.tab_reg = self.tabview.add("REGISTRASI DOKUMEN")
         self.tab_ver = self.tabview.add("VERIFIKASI DOKUMEN")
-        self.tab_cmp = self.tabview.add("PERBANDINGAN FILE")
+        self.tab_manip = self.tabview.add("ANALISIS MANIPULASI")
         
         self.setup_registration_tab()
         self.setup_verification_tab()
-        self.setup_comparison_tab()
+        self.setup_manipulation_tab()
     
     def setup_registration_tab(self):
         """Setup registration tab UI with authentication screen."""
@@ -231,6 +238,16 @@ class MainWindow:
         self.ver_preview_label = ctk.CTkLabel(self.ver_sidebar, text="[Preview Area]",
                                              width=220, height=220, fg_color="black")
         self.ver_preview_label.pack(padx=10, pady=20)
+
+        self.ver_pdf_preview = ctk.CTkScrollableFrame(self.ver_sidebar, width=220, height=260)
+        self.ver_pdf_preview.pack(padx=10, pady=(0, 10), fill="both", expand=True)
+        self.lbl_pdf_placeholder = ctk.CTkLabel(
+            self.ver_pdf_preview,
+            text="Preview halaman PDF akan muncul di sini.",
+            justify="left",
+            wraplength=190,
+        )
+        self.lbl_pdf_placeholder.pack(anchor="w", padx=6, pady=6)
         
         self.btn_ver_ela = ctk.CTkButton(self.ver_sidebar, text="ANALISIS VISUAL",
                                         command=self.toggle_ela_view, state="disabled", fg_color="gray")
@@ -265,46 +282,134 @@ class MainWindow:
         self.txt_ver_report = ctk.CTkTextbox(self.ver_main, height=300, font=("Consolas", 12))
         self.txt_ver_report.grid(row=3, column=0, sticky="nsew", padx=10, pady=10)
     
-    def setup_comparison_tab(self):
-        """Setup file comparison tab."""
-        self.tab_cmp.grid_columnconfigure(0, weight=1)
-        
-        # Info banner
-        info_frame = ctk.CTkFrame(self.tab_cmp, fg_color="#2c3e50")
-        info_frame.grid(row=0, column=0, padx=20, pady=10, sticky="ew")
-        ctk.CTkLabel(info_frame, 
-                     text="BANDINGKAN DUA FILE UNTUK MENDETEKSI PERBEDAAN LEVEL BLOK.",
-                     font=("Arial", 12, "bold")).pack(pady=10)
-        
-        # Description
-        desc_frame = ctk.CTkFrame(self.tab_cmp, fg_color="transparent")
-        desc_frame.grid(row=1, column=0, padx=20, pady=20)
-        
-        ctk.CTkLabel(desc_frame, 
-                     text="Fitur ini memungkinkan Anda membandingkan dua file secara mendalam:\n\n"
-                          "• Analisis blok per blok untuk mendeteksi manipulasi lokal\n"
-                          "• Visualisasi area yang berbeda dengan overlay merah\n"
-                          "• Heatmap untuk melihat distribusi perbedaan\n"
-                          "• Perhitungan persentase similarity",
-                     font=("Arial", 11),
-                     justify="left").pack(padx=20, pady=10)
-        
-        # Launch button
-        self.btn_launch_compare = ctk.CTkButton(
-            self.tab_cmp,
-            text="BUKA COMPARISON TOOL",
-            height=60,
-            font=("Arial Black", 16),
-            fg_color="#9b59b6",
-            hover_color="#8e44ad",
-            command=self.launch_comparison_window
+    def setup_manipulation_tab(self):
+        """Setup manipulation analysis tab."""
+        self.tab_manip.grid_columnconfigure(0, weight=1)
+        self.tab_manip.grid_columnconfigure(1, weight=1)
+        self.tab_manip.grid_rowconfigure(1, weight=1)
+
+        info_frame = ctk.CTkFrame(self.tab_manip, fg_color="#2c3e50")
+        info_frame.grid(row=0, column=0, columnspan=2, padx=20, pady=10, sticky="ew")
+        ctk.CTkLabel(
+            info_frame,
+            text="HASIL TAB INI DIISI OTOMATIS SETELAH PROSES VERIFIKASI DOKUMEN.",
+            font=("Arial", 12, "bold"),
+        ).pack(pady=10)
+
+        # Left panel: manipulated page summary.
+        page_frame = ctk.CTkFrame(self.tab_manip)
+        page_frame.grid(row=1, column=0, sticky="nsew", padx=(20, 10), pady=(10, 20))
+        page_frame.grid_columnconfigure(0, weight=1)
+        page_frame.grid_rowconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            page_frame,
+            text="MANIPULATED PAGE",
+            font=("Arial Black", 14),
+            text_color="#e74c3c",
+        ).grid(row=0, column=0, sticky="w", padx=12, pady=(12, 8))
+
+        self.txt_manipulated_page = ctk.CTkTextbox(page_frame, font=("Consolas", 11))
+        self.txt_manipulated_page.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
+
+        # Right panel: manipulated page interior (segment-level detail).
+        interior_frame = ctk.CTkFrame(self.tab_manip)
+        interior_frame.grid(row=1, column=1, sticky="nsew", padx=(10, 20), pady=(10, 20))
+        interior_frame.grid_columnconfigure(0, weight=1)
+        interior_frame.grid_rowconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            interior_frame,
+            text="MANIPULATED PAGE INTERIOR",
+            font=("Arial Black", 14),
+            text_color="#f39c12",
+        ).grid(row=0, column=0, sticky="w", padx=12, pady=(12, 8))
+
+        self.txt_manipulated_interior = ctk.CTkTextbox(interior_frame, font=("Consolas", 11))
+        self.txt_manipulated_interior.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
+
+        self.reset_manipulation_tab()
+
+    def reset_manipulation_tab(self):
+        """Reset manipulation analysis fields to default text."""
+        self.txt_manipulated_page.delete("1.0", "end")
+        self.txt_manipulated_interior.delete("1.0", "end")
+        self.txt_manipulated_page.insert(
+            "1.0",
+            "Belum ada data.\nLakukan verifikasi dokumen PDF untuk melihat halaman termanipulasi.",
         )
-        self.btn_launch_compare.grid(row=2, column=0, pady=40)
-    
-    def launch_comparison_window(self):
-        """Launch the comparison window."""
-        from .compare_window import CompareWindow
-        CompareWindow(self.app, self.orchestrator)
+        self.txt_manipulated_interior.insert(
+            "1.0",
+            "Belum ada data.\nDetail interior halaman akan muncul setelah analisis konten PDF.",
+        )
+
+    def update_manipulation_tab(self, content_analysis):
+        """Update manipulation analysis tab using content analysis result."""
+        self.txt_manipulated_page.delete("1.0", "end")
+        self.txt_manipulated_interior.delete("1.0", "end")
+
+        if not content_analysis or content_analysis.get("error"):
+            reason = "Tidak tersedia"
+            if content_analysis and content_analysis.get("error"):
+                reason = content_analysis.get("error")
+            self.txt_manipulated_page.insert(
+                "1.0",
+                f"Data manipulated page tidak tersedia.\nAlasan: {reason}",
+            )
+            self.txt_manipulated_interior.insert(
+                "1.0",
+                f"Data manipulated page interior tidak tersedia.\nAlasan: {reason}",
+            )
+            return
+
+        page_integrity = content_analysis.get("page_integrity", [])
+        page_sections = [
+            sec for sec in content_analysis.get("manipulated_sections", [])
+            if sec.get("segment_type") == "page"
+        ]
+        interior_sections = [
+            sec for sec in content_analysis.get("manipulated_sections", [])
+            if sec.get("segment_type") != "page"
+        ]
+
+        if page_integrity:
+            page_lines = []
+            for item in page_integrity:
+                page_no = item.get("page_no", "?")
+                auth_pct = float(item.get("authenticity_percentage", 0.0))
+                manip_pct = float(item.get("manipulation_percentage", 0.0))
+                verdict = "MANIPULATED" if manip_pct > 0 else "AUTHENTIC"
+                page_lines.append(
+                    f"Page {page_no}: {verdict} | Authenticity {auth_pct:.2f}% | Manipulation {manip_pct:.2f}%"
+                )
+            self.txt_manipulated_page.insert("1.0", "\n".join(page_lines))
+        elif page_sections:
+            self.txt_manipulated_page.insert(
+                "1.0",
+                "\n".join(
+                    [
+                        f"Page {sec.get('page_no', '?')}: {sec.get('status', 'modified')} ({sec.get('explanation', 'page mismatch')})"
+                        for sec in page_sections
+                    ]
+                ),
+            )
+        else:
+            self.txt_manipulated_page.insert("1.0", "Tidak ditemukan manipulasi pada level halaman.")
+
+        if interior_sections:
+            interior_lines = []
+            for sec in interior_sections:
+                interior_lines.append(
+                    f"Page {sec.get('page_no', '?')} | {sec.get('label', 'Unknown segment')} | "
+                    f"type={sec.get('segment_type', 'unknown')} | status={sec.get('status', 'modified')} | "
+                    f"{sec.get('explanation', 'Perubahan terdeteksi')}"
+                )
+            self.txt_manipulated_interior.insert("1.0", "\n".join(interior_lines))
+        else:
+            self.txt_manipulated_interior.insert(
+                "1.0",
+                "Tidak ada detail manipulasi interior halaman yang terdeteksi.",
+            )
 
     def reg_select_file(self):
         path = filedialog.askopenfilename()
@@ -357,6 +462,7 @@ class MainWindow:
 
         # Analyze file
         results = self.orchestrator.analyze_file(self.ver_file_path)
+        self.last_verification_results = results
 
         # Update preview
         if is_image_file(self.ver_file_path):
@@ -367,9 +473,11 @@ class MainWindow:
             self.current_ver_ela = CompareEngine.generate_ela(self.ver_file_path)
 
             self.display_image_ver(self.current_ver_image)
+            self.update_pdf_preview(None, None)
             self.btn_ver_ela.configure(state="normal", fg_color="#c0392b")
         else:
             self.ver_preview_label.configure(image=None, text="Dokumen PDF/DOCX")
+            self.display_pdf_page_preview(self.ver_file_path, content_analysis=results.get("content_analysis"))
             self.btn_ver_ela.configure(state="disabled", fg_color="gray")
 
         # Update database info
@@ -490,6 +598,130 @@ class MainWindow:
             report += "\n".join([f"ℹ️ {obs}" for obs in results["filename_analysis"]])
 
         self.txt_ver_report.insert("1.0", report)
+        self.update_manipulation_tab(content_analysis)
+
+    def update_pdf_preview(self, text_lines, status_color_map):
+        """Reset PDF preview container for non-PDF files."""
+        self.clear_pdf_preview()
+        self.lbl_pdf_placeholder = ctk.CTkLabel(
+            self.ver_pdf_preview,
+            text="Preview halaman PDF akan muncul di sini.",
+            justify="left",
+            wraplength=190,
+        )
+        self.lbl_pdf_placeholder.pack(anchor="w", padx=6, pady=6)
+
+    def clear_pdf_preview(self):
+        """Clear all thumbnail widgets from PDF preview."""
+        for child in self.ver_pdf_preview.winfo_children():
+            child.destroy()
+        self.pdf_preview_images = []
+
+    def _build_page_status_map(self, content_analysis):
+        """Map PDF page number to analysis status and percentages."""
+        status_map = {}
+        if content_analysis and not content_analysis.get("error"):
+            for item in content_analysis.get("page_integrity", []):
+                page_no = item.get("page_no")
+                manipulation_pct = float(item.get("manipulation_percentage", 0.0))
+                authenticity_pct = float(item.get("authenticity_percentage", 0.0))
+                status_map[page_no] = {
+                    "status": "MANIPULATED" if manipulation_pct > 0 else "AUTHENTIC",
+                    "manipulation_percentage": manipulation_pct,
+                    "authenticity_percentage": authenticity_pct,
+                }
+        return status_map
+
+    def _render_pdf_page_image(self, page, status):
+        """Render one PDF page to PIL thumbnail and add status mark."""
+        if fitz is None:
+            raise RuntimeError("PyMuPDF belum terpasang.")
+        matrix = fitz.Matrix(1.3, 1.3)
+        pix = page.get_pixmap(matrix=matrix, alpha=False)
+        image = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+        image.thumbnail((190, 250))
+
+        draw = ImageDraw.Draw(image)
+        marker_color = "#e74c3c" if status == "MANIPULATED" else "#2ecc71"
+        draw.rectangle((0, 0, image.width - 1, image.height - 1), outline=marker_color, width=4)
+        return image
+
+    def _create_pdf_thumbnail_card(self, page_no, thumb_image, page_state):
+        """Create card widget for each PDF page thumbnail."""
+        card = ctk.CTkFrame(self.ver_pdf_preview)
+        card.pack(fill="x", padx=4, pady=6)
+
+        ctk_thumb = ctk.CTkImage(thumb_image, size=(thumb_image.width, thumb_image.height))
+        self.pdf_preview_images.append(ctk_thumb)
+
+        img_label = ctk.CTkLabel(card, text="", image=ctk_thumb)
+        img_label.pack(padx=8, pady=(8, 6))
+
+        status = page_state.get("status", "UNKNOWN")
+        manip_pct = float(page_state.get("manipulation_percentage", 0.0))
+        auth_pct = float(page_state.get("authenticity_percentage", 0.0))
+        status_color = "#e74c3c" if status == "MANIPULATED" else "#2ecc71"
+        if status == "UNKNOWN":
+            status_color = "#f1c40f"
+
+        info_text = (
+            f"Page {page_no} | {status}\n"
+            f"Authenticity: {auth_pct:.2f}% | Manipulation: {manip_pct:.2f}%"
+        )
+        ctk.CTkLabel(
+            card,
+            text=info_text,
+            justify="left",
+            text_color=status_color,
+            font=("Consolas", 10),
+        ).pack(anchor="w", padx=8, pady=(0, 8))
+
+    def display_pdf_page_preview(self, pdf_path, content_analysis):
+        """Show all PDF pages as image previews with manipulation marks."""
+        self.clear_pdf_preview()
+        status_map = self._build_page_status_map(content_analysis)
+        if fitz is None:
+            ctk.CTkLabel(
+                self.ver_pdf_preview,
+                text="Preview gambar PDF memerlukan PyMuPDF.\nInstall: pip install PyMuPDF",
+                text_color="#f39c12",
+                justify="left",
+                wraplength=190,
+            ).pack(anchor="w", padx=6, pady=6)
+            return
+
+        try:
+            doc = fitz.open(pdf_path)
+        except Exception as e:
+            ctk.CTkLabel(
+                self.ver_pdf_preview,
+                text=f"Gagal membuka preview PDF: {e}",
+                text_color="#e74c3c",
+                justify="left",
+                wraplength=190,
+            ).pack(anchor="w", padx=6, pady=6)
+            return
+
+        self.current_pdf_page_texts = []
+        for idx, page in enumerate(doc, start=1):
+            page_state = status_map.get(
+                idx,
+                {
+                    "status": "UNKNOWN",
+                    "manipulation_percentage": 0.0,
+                    "authenticity_percentage": 0.0,
+                },
+            )
+            thumb_image = self._render_pdf_page_image(page, page_state.get("status", "UNKNOWN"))
+            self._create_pdf_thumbnail_card(idx, thumb_image, page_state)
+            self.current_pdf_page_texts.append(
+                {
+                    "page_no": idx,
+                    "status": page_state.get("status", "UNKNOWN"),
+                }
+            )
+
+        doc.close()
 
     def display_image_ver(self, pil_image):
         ratio = pil_image.width / pil_image.height
