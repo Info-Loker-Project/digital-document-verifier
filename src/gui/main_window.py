@@ -1,11 +1,15 @@
 """Main window layout and components."""
 import customtkinter as ctk
 from tkinter import filedialog
-from PIL import Image
+from PIL import Image, ImageDraw
 import os
+try:
+    import fitz  # type: ignore[import-not-found]
+except Exception:
+    fitz = None
 
 from ..modules.integration import ForensicOrchestrator
-from ..utils.file_utils import is_image_file, get_filename
+from ..utils.file_utils import is_pdf_file, get_filename
 
 
 
@@ -28,6 +32,24 @@ class MainWindow:
         self.current_ver_image = None
         self.current_ver_ela = None
         self.ver_showing_ela = False
+        self.last_verification_results = None
+        self.current_pdf_page_texts = []
+        self.pdf_preview_images = []
+        self.doc_analysis_window = None
+        self.doc_analysis_summary_label = None
+        self.doc_analysis_preview_frame = None
+        self.doc_analysis_segment_info_label = None
+        self.doc_analysis_segment_image_label = None
+        self.doc_analysis_segment_nav_label = None
+        self.doc_analysis_segment_prev_btn = None
+        self.doc_analysis_segment_next_btn = None
+        self.doc_analysis_segment_baseline_image_label = None
+        self.doc_analysis_segment_manipulated_image_label = None
+        self.doc_analysis_segment_baseline_image_cache = None
+        self.doc_analysis_segment_manipulated_image_cache = None
+        self.doc_analysis_page_segments = {}
+        self.doc_analysis_current_page = None
+        self.doc_analysis_current_segment_index = 0
         
         # Authentication state
         self.reg_authenticated = False
@@ -48,11 +70,11 @@ class MainWindow:
         
         self.tab_reg = self.tabview.add("REGISTRASI DOKUMEN")
         self.tab_ver = self.tabview.add("VERIFIKASI DOKUMEN")
-        self.tab_cmp = self.tabview.add("PERBANDINGAN FILE")
+        self.tab_manip = self.tabview.add("ANALISIS MANIPULASI")
         
         self.setup_registration_tab()
         self.setup_verification_tab()
-        self.setup_comparison_tab()
+        self.setup_manipulation_tab()
     
     def setup_registration_tab(self):
         """Setup registration tab UI with authentication screen."""
@@ -231,10 +253,17 @@ class MainWindow:
         self.ver_preview_label = ctk.CTkLabel(self.ver_sidebar, text="[Preview Area]",
                                              width=220, height=220, fg_color="black")
         self.ver_preview_label.pack(padx=10, pady=20)
-        
-        self.btn_ver_ela = ctk.CTkButton(self.ver_sidebar, text="ANALISIS VISUAL",
-                                        command=self.toggle_ela_view, state="disabled", fg_color="gray")
-        self.btn_ver_ela.pack(padx=20, pady=10)
+
+        self.btn_ver_doc_analysis = ctk.CTkButton(
+            self.ver_sidebar,
+            text="Analisis Dokumen",
+            command=self.open_document_analysis_window,
+            fg_color="#2980b9",
+            hover_color="#2471a3",
+            state="disabled",
+        )
+        self.btn_ver_doc_analysis.pack(padx=20, pady=(0, 10))
+                
         
         # Main panel
         self.ver_main = ctk.CTkFrame(self.tab_ver)
@@ -265,46 +294,134 @@ class MainWindow:
         self.txt_ver_report = ctk.CTkTextbox(self.ver_main, height=300, font=("Consolas", 12))
         self.txt_ver_report.grid(row=3, column=0, sticky="nsew", padx=10, pady=10)
     
-    def setup_comparison_tab(self):
-        """Setup file comparison tab."""
-        self.tab_cmp.grid_columnconfigure(0, weight=1)
-        
-        # Info banner
-        info_frame = ctk.CTkFrame(self.tab_cmp, fg_color="#2c3e50")
-        info_frame.grid(row=0, column=0, padx=20, pady=10, sticky="ew")
-        ctk.CTkLabel(info_frame, 
-                     text="BANDINGKAN DUA FILE UNTUK MENDETEKSI PERBEDAAN LEVEL BLOK.",
-                     font=("Arial", 12, "bold")).pack(pady=10)
-        
-        # Description
-        desc_frame = ctk.CTkFrame(self.tab_cmp, fg_color="transparent")
-        desc_frame.grid(row=1, column=0, padx=20, pady=20)
-        
-        ctk.CTkLabel(desc_frame, 
-                     text="Fitur ini memungkinkan Anda membandingkan dua file secara mendalam:\n\n"
-                          "• Analisis blok per blok untuk mendeteksi manipulasi lokal\n"
-                          "• Visualisasi area yang berbeda dengan overlay merah\n"
-                          "• Heatmap untuk melihat distribusi perbedaan\n"
-                          "• Perhitungan persentase similarity",
-                     font=("Arial", 11),
-                     justify="left").pack(padx=20, pady=10)
-        
-        # Launch button
-        self.btn_launch_compare = ctk.CTkButton(
-            self.tab_cmp,
-            text="BUKA COMPARISON TOOL",
-            height=60,
-            font=("Arial Black", 16),
-            fg_color="#9b59b6",
-            hover_color="#8e44ad",
-            command=self.launch_comparison_window
+    def setup_manipulation_tab(self):
+        """Setup manipulation analysis tab."""
+        self.tab_manip.grid_columnconfigure(0, weight=1)
+        self.tab_manip.grid_columnconfigure(1, weight=1)
+        self.tab_manip.grid_rowconfigure(1, weight=1)
+
+        info_frame = ctk.CTkFrame(self.tab_manip, fg_color="#2c3e50")
+        info_frame.grid(row=0, column=0, columnspan=2, padx=20, pady=10, sticky="ew")
+        ctk.CTkLabel(
+            info_frame,
+            text="HASIL TAB INI DIISI OTOMATIS SETELAH PROSES VERIFIKASI DOKUMEN.",
+            font=("Arial", 12, "bold"),
+        ).pack(pady=10)
+
+        # Left panel: manipulated page summary.
+        page_frame = ctk.CTkFrame(self.tab_manip)
+        page_frame.grid(row=1, column=0, sticky="nsew", padx=(20, 10), pady=(10, 20))
+        page_frame.grid_columnconfigure(0, weight=1)
+        page_frame.grid_rowconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            page_frame,
+            text="MANIPULATED PAGE",
+            font=("Arial Black", 14),
+            text_color="#e74c3c",
+        ).grid(row=0, column=0, sticky="w", padx=12, pady=(12, 8))
+
+        self.txt_manipulated_page = ctk.CTkTextbox(page_frame, font=("Consolas", 11))
+        self.txt_manipulated_page.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
+
+        # Right panel: manipulated page interior (segment-level detail).
+        interior_frame = ctk.CTkFrame(self.tab_manip)
+        interior_frame.grid(row=1, column=1, sticky="nsew", padx=(10, 20), pady=(10, 20))
+        interior_frame.grid_columnconfigure(0, weight=1)
+        interior_frame.grid_rowconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            interior_frame,
+            text="MANIPULATED PAGE INTERIOR",
+            font=("Arial Black", 14),
+            text_color="#f39c12",
+        ).grid(row=0, column=0, sticky="w", padx=12, pady=(12, 8))
+
+        self.txt_manipulated_interior = ctk.CTkTextbox(interior_frame, font=("Consolas", 11))
+        self.txt_manipulated_interior.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
+
+        self.reset_manipulation_tab()
+
+    def reset_manipulation_tab(self):
+        """Reset manipulation analysis fields to default text."""
+        self.txt_manipulated_page.delete("1.0", "end")
+        self.txt_manipulated_interior.delete("1.0", "end")
+        self.txt_manipulated_page.insert(
+            "1.0",
+            "Belum ada data.\nLakukan verifikasi dokumen PDF untuk melihat halaman termanipulasi.",
         )
-        self.btn_launch_compare.grid(row=2, column=0, pady=40)
-    
-    def launch_comparison_window(self):
-        """Launch the comparison window."""
-        from .compare_window import CompareWindow
-        CompareWindow(self.app, self.orchestrator)
+        self.txt_manipulated_interior.insert(
+            "1.0",
+            "Belum ada data.\nDetail interior halaman akan muncul setelah analisis konten PDF.",
+        )
+
+    def update_manipulation_tab(self, content_analysis):
+        """Update manipulation analysis tab using content analysis result."""
+        self.txt_manipulated_page.delete("1.0", "end")
+        self.txt_manipulated_interior.delete("1.0", "end")
+
+        if not content_analysis or content_analysis.get("error"):
+            reason = "Tidak tersedia"
+            if content_analysis and content_analysis.get("error"):
+                reason = content_analysis.get("error")
+            self.txt_manipulated_page.insert(
+                "1.0",
+                f"Data manipulated page tidak tersedia.\nAlasan: {reason}",
+            )
+            self.txt_manipulated_interior.insert(
+                "1.0",
+                f"Data manipulated page interior tidak tersedia.\nAlasan: {reason}",
+            )
+            return
+
+        page_integrity = content_analysis.get("page_integrity", [])
+        page_sections = [
+            sec for sec in content_analysis.get("manipulated_sections", [])
+            if sec.get("segment_type") == "page"
+        ]
+        interior_sections = [
+            sec for sec in content_analysis.get("manipulated_sections", [])
+            if sec.get("segment_type") != "page"
+        ]
+
+        if page_integrity:
+            page_lines = []
+            for item in page_integrity:
+                page_no = item.get("page_no", "?")
+                auth_pct = float(item.get("authenticity_percentage", 0.0))
+                manip_pct = float(item.get("manipulation_percentage", 0.0))
+                verdict = "MANIPULATED" if manip_pct > 0 else "AUTHENTIC"
+                page_lines.append(
+                    f"Page {page_no}: {verdict} | Authenticity {auth_pct:.2f}% | Manipulation {manip_pct:.2f}%"
+                )
+            self.txt_manipulated_page.insert("1.0", "\n".join(page_lines))
+        elif page_sections:
+            self.txt_manipulated_page.insert(
+                "1.0",
+                "\n".join(
+                    [
+                        f"Page {sec.get('page_no', '?')}: {sec.get('status', 'modified')} ({sec.get('explanation', 'page mismatch')})"
+                        for sec in page_sections
+                    ]
+                ),
+            )
+        else:
+            self.txt_manipulated_page.insert("1.0", "Tidak ditemukan manipulasi pada level halaman.")
+
+        if interior_sections:
+            interior_lines = []
+            for sec in interior_sections:
+                interior_lines.append(
+                    f"Page {sec.get('page_no', '?')} | {sec.get('label', 'Unknown segment')} | "
+                    f"type={sec.get('segment_type', 'unknown')} | status={sec.get('status', 'modified')} | "
+                    f"{sec.get('explanation', 'Perubahan terdeteksi')}"
+                )
+            self.txt_manipulated_interior.insert("1.0", "\n".join(interior_lines))
+        else:
+            self.txt_manipulated_interior.insert(
+                "1.0",
+                "Tidak ada detail manipulasi interior halaman yang terdeteksi.",
+            )
 
     def reg_select_file(self):
         path = filedialog.askopenfilename()
@@ -344,7 +461,10 @@ class MainWindow:
 
     def ver_select_file(self):
         """Handle file selection for verification."""
-        path = filedialog.askopenfilename()
+        path = filedialog.askopenfilename(
+            title="Pilih Dokumen PDF",
+            filetypes=[("PDF Files", "*.pdf")],
+        )
         if path:
             self.ver_file_path = path
             self.ver_process_file()
@@ -357,20 +477,16 @@ class MainWindow:
 
         # Analyze file
         results = self.orchestrator.analyze_file(self.ver_file_path)
+        self.last_verification_results = results
 
-        # Update preview
-        if is_image_file(self.ver_file_path):
-            img = Image.open(self.ver_file_path)
-            self.current_ver_image = img.copy()
+        # Update preview (PDF-only workflow)
+        if not is_pdf_file(self.ver_file_path):
+            self.show_message("warning", "FORMAT TIDAK DIDUKUNG", "Saat ini hanya file PDF yang didukung.")
+            self.lbl_verdict.configure(text="FORMAT TIDAK DIDUKUNG", text_color="#f39c12")
+            return
 
-            from ..modules.document_compare import CompareEngine
-            self.current_ver_ela = CompareEngine.generate_ela(self.ver_file_path)
-
-            self.display_image_ver(self.current_ver_image)
-            self.btn_ver_ela.configure(state="normal", fg_color="#c0392b")
-        else:
-            self.ver_preview_label.configure(image=None, text="Dokumen PDF/DOCX")
-            self.btn_ver_ela.configure(state="disabled", fg_color="gray")
+        self.ver_preview_label.configure(image=None, text="Dokumen PDF")        
+        self.btn_ver_doc_analysis.configure(state="normal")
 
         # Update database info
         content_analysis = results.get("content_analysis")
@@ -490,6 +606,533 @@ class MainWindow:
             report += "\n".join([f"ℹ️ {obs}" for obs in results["filename_analysis"]])
 
         self.txt_ver_report.insert("1.0", report)
+        self.update_manipulation_tab(content_analysis)
+        self.refresh_document_analysis_window()
+
+    def _clear_doc_analysis_preview(self):
+        """Clear all thumbnail widgets from document analysis preview."""
+        if not self.doc_analysis_preview_frame:
+            return
+        for child in self.doc_analysis_preview_frame.winfo_children():
+            child.destroy()
+        self.pdf_preview_images = []
+
+    def _scroll_doc_preview(self, direction):
+        """Scroll document preview list by one unit."""
+        if not self.doc_analysis_preview_frame:
+            return
+        canvas = getattr(self.doc_analysis_preview_frame, "_parent_canvas", None)
+        if canvas is not None:
+            canvas.yview_scroll(direction, "units")
+
+    def _bind_doc_preview_mousewheel(self, widget):
+        """Bind mouse-wheel events so left preview list is always scrollable."""
+        if not widget:
+            return
+
+        widget.bind("<MouseWheel>", lambda e: self._scroll_doc_preview(-1 if e.delta > 0 else 1), add="+")
+        widget.bind("<Button-4>", lambda e: self._scroll_doc_preview(-1), add="+")
+        widget.bind("<Button-5>", lambda e: self._scroll_doc_preview(1), add="+")
+
+    def _build_page_status_map(self, content_analysis):
+        """Map PDF page number to analysis status and percentages."""
+        status_map = {}
+        if content_analysis and not content_analysis.get("error"):
+            for item in content_analysis.get("page_integrity", []):
+                page_no = item.get("page_no")
+                manipulation_pct = float(item.get("manipulation_percentage", 0.0))
+                authenticity_pct = float(item.get("authenticity_percentage", 0.0))
+                status_map[page_no] = {
+                    "status": "MANIPULATED" if manipulation_pct > 0 else "AUTHENTIC",
+                    "manipulation_percentage": manipulation_pct,
+                    "authenticity_percentage": authenticity_pct,
+                }
+        return status_map
+
+    def _render_pdf_page_image(self, page, status):
+        """Render one PDF page to PIL thumbnail and add status mark."""
+        if fitz is None:
+            raise RuntimeError("PyMuPDF belum terpasang.")
+        matrix = fitz.Matrix(1.3, 1.3)
+        pix = page.get_pixmap(matrix=matrix, alpha=False)
+        image = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+        image.thumbnail((190, 250))
+
+        draw = ImageDraw.Draw(image)
+        marker_color = "#e74c3c" if status == "MANIPULATED" else "#2ecc71"
+        draw.rectangle((0, 0, image.width - 1, image.height - 1), outline=marker_color, width=4)
+        return image
+
+    def _create_pdf_thumbnail_card(self, parent, page_no, thumb_image, page_state):
+        """Create card widget for each PDF page thumbnail."""
+        card = ctk.CTkFrame(parent)
+        card.pack(fill="x", padx=4, pady=6)
+
+        ctk_thumb = ctk.CTkImage(thumb_image, size=(thumb_image.width, thumb_image.height))
+        self.pdf_preview_images.append(ctk_thumb)
+
+        img_label = ctk.CTkLabel(card, text="", image=ctk_thumb)
+        img_label.pack(padx=8, pady=(8, 6))
+
+        status = page_state.get("status", "UNKNOWN")
+        manip_pct = float(page_state.get("manipulation_percentage", 0.0))
+        auth_pct = float(page_state.get("authenticity_percentage", 0.0))
+        status_color = "#e74c3c" if status == "MANIPULATED" else "#2ecc71"
+        if status == "UNKNOWN":
+            status_color = "#f1c40f"
+
+        info_text = (
+            f"Page {page_no} | {status}\n"
+            f"Authenticity: {auth_pct:.2f}% | Manipulation: {manip_pct:.2f}%"
+        )
+        ctk.CTkLabel(
+            card,
+            text=info_text,
+            justify="left",
+            text_color=status_color,
+            font=("Consolas", 10),
+        ).pack(anchor="w", padx=8, pady=(0, 8))
+
+        page_segments = self.doc_analysis_page_segments.get(page_no, [])
+        if status == "MANIPULATED" and page_segments:
+            ctk.CTkButton(
+                card,
+                text="Lihat Segment",
+                width=100,
+                height=28,
+                fg_color="#c0392b",
+                hover_color="#a93226",
+                command=lambda p=page_no: self.open_page_segment_preview(p),
+            ).pack(anchor="e", padx=8, pady=(0, 8))
+
+            self._bind_doc_preview_mousewheel(card)
+
+    def display_pdf_page_preview(self, pdf_path, content_analysis):
+        """Show all PDF pages as image previews with manipulation marks."""
+        if not self.doc_analysis_preview_frame:
+            return
+
+        self._clear_doc_analysis_preview()
+        status_map = self._build_page_status_map(content_analysis)
+        if fitz is None:
+            ctk.CTkLabel(
+                self.doc_analysis_preview_frame,
+                text="Preview gambar PDF memerlukan PyMuPDF.\nInstall: pip install PyMuPDF",
+                text_color="#f39c12",
+                justify="left",
+                wraplength=190,
+            ).pack(anchor="w", padx=6, pady=6)
+            return
+
+        try:
+            doc = fitz.open(pdf_path)
+        except Exception as e:
+            ctk.CTkLabel(
+                self.doc_analysis_preview_frame,
+                text=f"Gagal membuka preview PDF: {e}",
+                text_color="#e74c3c",
+                justify="left",
+                wraplength=190,
+            ).pack(anchor="w", padx=6, pady=6)
+            return
+
+        self.current_pdf_page_texts = []
+        for idx, page in enumerate(doc, start=1):
+            page_state = status_map.get(
+                idx,
+                {
+                    "status": "UNKNOWN",
+                    "manipulation_percentage": 0.0,
+                    "authenticity_percentage": 0.0,
+                },
+            )
+            thumb_image = self._render_pdf_page_image(page, page_state.get("status", "UNKNOWN"))
+            self._create_pdf_thumbnail_card(self.doc_analysis_preview_frame, idx, thumb_image, page_state)
+            self.current_pdf_page_texts.append(
+                {
+                    "page_no": idx,
+                    "status": page_state.get("status", "UNKNOWN"),
+                }
+            )
+
+        doc.close()
+
+    def open_document_analysis_window(self):
+        """Open separate PDF analysis page/window."""
+        if not self.last_verification_results or not self.ver_file_path:
+            self.show_message(
+                "warning",
+                "ANALISIS BELUM TERSEDIA",
+                "Lakukan verifikasi dokumen PDF terlebih dahulu.",
+            )
+            return
+
+        if self.doc_analysis_window and self.doc_analysis_window.winfo_exists():
+            self.doc_analysis_window.deiconify()
+            self.doc_analysis_window.lift()
+            self.refresh_document_analysis_window()
+            return
+
+        self.doc_analysis_window = ctk.CTkToplevel(self.app)
+        self.doc_analysis_window.title("Analisis Dokumen PDF")
+        self.doc_analysis_window.geometry("1080x760")
+        self.doc_analysis_window.transient(self.app)
+
+        root = ctk.CTkFrame(self.doc_analysis_window)
+        root.pack(fill="both", expand=True, padx=12, pady=12)
+        root.grid_columnconfigure(0, weight=3)
+        root.grid_columnconfigure(1, weight=2)
+        root.grid_rowconfigure(1, weight=1)
+
+        top_bar = ctk.CTkFrame(root, fg_color="#2c3e50")
+        top_bar.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 10))
+        top_bar.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            top_bar,
+            text="ANALISIS DOKUMEN PDF",
+            font=("Arial Black", 14),
+            text_color="#ecf0f1",
+        ).grid(row=0, column=0, sticky="w", padx=12, pady=10)
+
+        ctk.CTkButton(
+            top_bar,
+            text="Kembali",
+            width=100,
+            fg_color="#7f8c8d",
+            hover_color="#707b7c",
+            command=self.doc_analysis_window.withdraw,
+        ).grid(row=0, column=1, padx=(0, 10), pady=8)
+
+        self.doc_analysis_summary_label = ctk.CTkLabel(
+            root,
+            text="Ringkasan belum tersedia.",
+            justify="left",
+            anchor="w",
+            font=("Consolas", 11),
+        )
+        self.doc_analysis_summary_label.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(8, 8))
+
+        self.doc_analysis_preview_frame = ctk.CTkScrollableFrame(root)
+        self.doc_analysis_preview_frame.grid(row=1, column=0, sticky="nsew", padx=(0, 8))
+        self._bind_doc_preview_mousewheel(self.doc_analysis_preview_frame)
+
+        detail_frame = ctk.CTkFrame(root)
+        detail_frame.grid(row=1, column=1, sticky="nsew", padx=(8, 0))
+        detail_frame.grid_columnconfigure(0, weight=1)
+        detail_frame.grid_rowconfigure(2, weight=1)
+
+        ctk.CTkLabel(
+            detail_frame,
+            text="Preview Segment Termanipulasi",
+            font=("Arial Black", 12),
+            text_color="#f39c12",
+        ).grid(row=0, column=0, sticky="w", padx=10, pady=(10, 6))
+
+        nav_frame = ctk.CTkFrame(detail_frame, fg_color="transparent")
+        nav_frame.grid(row=1, column=0, sticky="ew", padx=10, pady=(0, 6))
+        nav_frame.grid_columnconfigure(1, weight=1)
+
+        self.doc_analysis_segment_prev_btn = ctk.CTkButton(
+            nav_frame,
+            text="◀",
+            width=36,
+            height=28,
+            state="disabled",
+            command=self.show_prev_segment,
+        )
+        self.doc_analysis_segment_prev_btn.grid(row=0, column=0, padx=(0, 6))
+
+        self.doc_analysis_segment_nav_label = ctk.CTkLabel(
+            nav_frame,
+            text="Belum ada segment dipilih",
+            font=("Consolas", 10),
+            justify="left",
+            anchor="w",
+        )
+        self.doc_analysis_segment_nav_label.grid(row=0, column=1, sticky="ew")
+
+        self.doc_analysis_segment_next_btn = ctk.CTkButton(
+            nav_frame,
+            text="▶",
+            width=36,
+            height=28,
+            state="disabled",
+            command=self.show_next_segment,
+        )
+        self.doc_analysis_segment_next_btn.grid(row=0, column=2, padx=(6, 0))
+
+        compare_frame = ctk.CTkFrame(detail_frame, fg_color="transparent")
+        compare_frame.grid(row=2, column=0, sticky="nsew", padx=10, pady=(0, 6))
+        compare_frame.grid_columnconfigure(0, weight=1)
+        compare_frame.grid_columnconfigure(1, weight=1)
+        compare_frame.grid_rowconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            compare_frame,
+            text="Asli (Baseline)",
+            font=("Arial", 11, "bold"),
+            text_color="#2ecc71",
+        ).grid(row=0, column=0, sticky="w", padx=(0, 6), pady=(0, 4))
+
+        ctk.CTkLabel(
+            compare_frame,
+            text="Manipulated (Detected)",
+            font=("Arial", 11, "bold"),
+            text_color="#e74c3c",
+        ).grid(row=0, column=1, sticky="w", padx=(6, 0), pady=(0, 4))
+
+        self.doc_analysis_segment_baseline_image_label = ctk.CTkLabel(
+            compare_frame,
+            text="Klik 'Lihat Segment'\nuntuk menampilkan perbandingan.",
+            fg_color="#111111",
+            corner_radius=8,
+            justify="center",
+            wraplength=170,
+        )
+        self.doc_analysis_segment_baseline_image_label.grid(row=1, column=0, sticky="nsew", padx=(0, 6))
+
+        self.doc_analysis_segment_manipulated_image_label = ctk.CTkLabel(
+            compare_frame,
+            text="Klik 'Lihat Segment'\nuntuk menampilkan perbandingan.",
+            fg_color="#111111",
+            corner_radius=8,
+            justify="center",
+            wraplength=170,
+        )
+        self.doc_analysis_segment_manipulated_image_label.grid(row=1, column=1, sticky="nsew", padx=(6, 0))
+
+        self.doc_analysis_segment_info_label = ctk.CTkLabel(
+            detail_frame,
+            text="",
+            font=("Consolas", 10),
+            justify="left",
+            anchor="w",
+            wraplength=360,
+        )
+        self.doc_analysis_segment_info_label.grid(row=3, column=0, sticky="ew", padx=10, pady=(0, 10))
+
+        self.doc_analysis_window.protocol("WM_DELETE_WINDOW", self.doc_analysis_window.withdraw)
+        self.refresh_document_analysis_window()
+
+    def refresh_document_analysis_window(self):
+        """Refresh content inside document analysis window when data changes."""
+        if not self.doc_analysis_window or not self.doc_analysis_window.winfo_exists():
+            return
+
+        results = self.last_verification_results or {}
+        content_analysis = results.get("content_analysis") or {}
+
+        baseline_name = content_analysis.get("baseline_filename", "Unknown")
+        auth_pct = float(content_analysis.get("authenticity_percentage", 0.0))
+        manip_pct = float(content_analysis.get("manipulation_percentage", 0.0))
+        total_segments = int(content_analysis.get("total_segments", 0))
+        modified_segments = int(content_analysis.get("modified_segments", 0))
+
+        summary_text = (
+            f"Baseline: {baseline_name} | "
+            f"Authenticity: {auth_pct:.2f}% | Manipulation: {manip_pct:.2f}% | "
+            f"Segments: {modified_segments}/{total_segments} modified"
+        )
+
+        if self.doc_analysis_summary_label:
+            self.doc_analysis_summary_label.configure(text=summary_text)
+
+        manipulated_sections = content_analysis.get("manipulated_sections", [])
+        self.doc_analysis_page_segments = {}
+        for section in manipulated_sections:
+            page_no = section.get("page_no")
+            if page_no is None:
+                continue
+            if section.get("segment_type") == "page":
+                continue
+            self.doc_analysis_page_segments.setdefault(page_no, []).append(section)
+
+        if self.ver_file_path:
+            self.display_pdf_page_preview(self.ver_file_path, content_analysis)
+
+        if self.doc_analysis_segment_info_label:
+            if not self.doc_analysis_page_segments:
+                self.doc_analysis_segment_info_label.configure(
+                    text="Tidak ada segment termanipulasi untuk dipreview."
+                )
+            else:
+                self.doc_analysis_segment_info_label.configure(
+                    text="Pilih halaman termanipulasi untuk melihat highlight per-segmen."
+                )
+
+    def open_page_segment_preview(self, page_no):
+        """Open per-segment highlight preview for selected manipulated page."""
+        segments = self.doc_analysis_page_segments.get(page_no, [])
+        if not segments:
+            self.show_message("warning", "SEGMENT TIDAK DITEMUKAN", f"Tidak ada segment termanipulasi di Page {page_no}.")
+            return
+
+        self.doc_analysis_current_page = page_no
+        self.doc_analysis_current_segment_index = 0
+        self.refresh_segment_preview()
+
+    def show_prev_segment(self):
+        """Show previous manipulated segment in current page."""
+        if self.doc_analysis_current_page is None:
+            return
+        if self.doc_analysis_current_segment_index <= 0:
+            return
+        self.doc_analysis_current_segment_index -= 1
+        self.refresh_segment_preview()
+
+    def show_next_segment(self):
+        """Show next manipulated segment in current page."""
+        if self.doc_analysis_current_page is None:
+            return
+        segments = self.doc_analysis_page_segments.get(self.doc_analysis_current_page, [])
+        if self.doc_analysis_current_segment_index >= len(segments) - 1:
+            return
+        self.doc_analysis_current_segment_index += 1
+        self.refresh_segment_preview()
+
+    def _render_highlighted_segment_page(self, page_no, segment):
+        """Render one PDF page with optional red transparent highlight."""
+        if fitz is None:
+            return None, 0
+
+        pdf_path = segment.get("_pdf_path")
+        query = (segment.get("highlight_query") or "").strip()
+        mark_if_no_match = bool(segment.get("_mark_if_no_match", False))
+        if not pdf_path:
+            return None, 0
+
+        rect_count = 0
+
+        try:
+            doc = fitz.open(pdf_path)
+        except Exception:
+            return None, 0
+
+        try:
+            page = doc[page_no - 1]
+            rects = page.search_for(query) if query else []
+            rect_count = len(rects)
+
+            matrix = fitz.Matrix(1.6, 1.6)
+            pix = page.get_pixmap(matrix=matrix, alpha=False)
+            image = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+            rgba_image = image.convert("RGBA")
+            overlay = Image.new("RGBA", rgba_image.size, (0, 0, 0, 0))
+            draw = ImageDraw.Draw(overlay)
+
+            if rects:
+                scale_x = image.width / max(float(page.rect.width), 1.0)
+                scale_y = image.height / max(float(page.rect.height), 1.0)
+                for rect in rects:
+                    left = int(rect.x0 * scale_x)
+                    top = int(rect.y0 * scale_y)
+                    right = int(rect.x1 * scale_x)
+                    bottom = int(rect.y1 * scale_y)
+                    draw.rectangle((left, top, right, bottom), outline=(231, 76, 60, 255), width=4)
+                    draw.rectangle((left, top, right, bottom), fill=(231, 76, 60, 70))
+            elif mark_if_no_match and query:
+                draw.rectangle((4, 4, image.width - 4, image.height - 4), outline=(231, 76, 60, 220), width=6)
+
+            image = Image.alpha_composite(rgba_image, overlay).convert("RGB")
+
+            image.thumbnail((390, 560))
+            return image, rect_count
+        finally:
+            doc.close()
+
+    def refresh_segment_preview(self):
+        """Refresh right panel with current manipulated segment highlight."""
+        page_no = self.doc_analysis_current_page
+        if page_no is None:
+            return
+
+        segments = self.doc_analysis_page_segments.get(page_no, [])
+        if not segments:
+            return
+
+        idx = max(0, min(self.doc_analysis_current_segment_index, len(segments) - 1))
+        self.doc_analysis_current_segment_index = idx
+        segment = segments[idx]
+
+        results = self.last_verification_results or {}
+        content_analysis = results.get("content_analysis") or {}
+        baseline_path = content_analysis.get("baseline_path")
+
+        baseline_segment = {
+            "_pdf_path": baseline_path,
+            "highlight_query": "",
+            "_mark_if_no_match": False,
+        }
+        manipulated_segment = {
+            **segment,
+            "_pdf_path": self.ver_file_path,
+            "_mark_if_no_match": False,
+        }
+
+        baseline_image, _ = self._render_highlighted_segment_page(page_no, baseline_segment)
+        manipulated_image, rect_count = self._render_highlighted_segment_page(page_no, manipulated_segment)
+
+        if self.doc_analysis_segment_baseline_image_label:
+            if baseline_image is not None:
+                self.doc_analysis_segment_baseline_image_cache = ctk.CTkImage(
+                    baseline_image,
+                    size=(baseline_image.width, baseline_image.height),
+                )
+                self.doc_analysis_segment_baseline_image_label.configure(
+                    image=self.doc_analysis_segment_baseline_image_cache,
+                    text="",
+                )
+            else:
+                self.doc_analysis_segment_baseline_image_label.configure(
+                    image=None,
+                    text="Preview baseline tidak tersedia.",
+                )
+
+        if self.doc_analysis_segment_manipulated_image_label:
+            if manipulated_image is not None:
+                self.doc_analysis_segment_manipulated_image_cache = ctk.CTkImage(
+                    manipulated_image,
+                    size=(manipulated_image.width, manipulated_image.height),
+                )
+                self.doc_analysis_segment_manipulated_image_label.configure(
+                    image=self.doc_analysis_segment_manipulated_image_cache,
+                    text="",
+                )
+            else:
+                self.doc_analysis_segment_manipulated_image_label.configure(
+                    image=None,
+                    text="Preview manipulated tidak tersedia.",
+                )
+
+        if self.doc_analysis_segment_nav_label:
+            self.doc_analysis_segment_nav_label.configure(
+                text=f"Page {page_no} | Segment {idx + 1}/{len(segments)}"
+            )
+
+        if self.doc_analysis_segment_prev_btn:
+            self.doc_analysis_segment_prev_btn.configure(
+                state="normal" if idx > 0 else "disabled"
+            )
+        if self.doc_analysis_segment_next_btn:
+            self.doc_analysis_segment_next_btn.configure(
+                state="normal" if idx < len(segments) - 1 else "disabled"
+            )
+
+        if self.doc_analysis_segment_info_label:
+            status = segment.get("status", "modified")
+            label = segment.get("label", "Unknown Segment")
+            explanation = segment.get("explanation", "Perubahan terdeteksi")
+            highlight_note = "Highlight tidak ditemukan secara exact." if rect_count == 0 else ""
+            info = (
+                f"Label: {label}\n"
+                f"Status: {status}\n"
+                f"Hit Highlight: {rect_count}\n"
+                f"Keterangan: {explanation}"
+            )
+            if highlight_note:
+                info += f"\nCatatan: {highlight_note}"
+            self.doc_analysis_segment_info_label.configure(text=info)
 
     def display_image_ver(self, pil_image):
         ratio = pil_image.width / pil_image.height
@@ -499,19 +1142,6 @@ class MainWindow:
         ctk_img = ctk.CTkImage(pil_image, size=(w, h))
         self.ver_preview_label.configure(image=ctk_img, text="")
 
-    def toggle_ela_view(self):
-        """Toggle between original and ELA view."""
-        if not self.current_ver_ela:
-            return
-
-        if self.ver_showing_ela:
-            self.display_image_ver(self.current_ver_image)
-            self.btn_ver_ela.configure(text="ANALISIS VISUAL")
-            self.ver_showing_ela = False
-        else:
-            self.display_image_ver(self.current_ver_ela)
-            self.btn_ver_ela.configure(text="KEMBALI KE ASLI")
-            self.ver_showing_ela = True
 
     def show_message(self, msg_type, title, message):
         """Show elegant message dialog."""
