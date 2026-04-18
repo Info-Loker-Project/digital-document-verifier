@@ -148,10 +148,10 @@ pip install pyinstaller
 
 ### 3. Build Using Existing Spec File (Recommended)
 
-The repository already contains [main.spec](main.spec), so use:
+The repository already ****contai**ns** [main.spec](main.spec), so use:
 
 ```bash
-pyinstaller main.spec
+python -m PyInstaller main.spec
 ```
 
 Build output will be generated in:
@@ -170,7 +170,7 @@ dist\main.exe
 If you need a fresh build:
 
 ```bash
-pyinstaller --clean main.spec
+python -m PyInstaller --clean main.spec
 ```
 
 ### Notes
@@ -178,6 +178,7 @@ pyinstaller --clean main.spec
 - The current spec uses `console=False`, so the app runs as a GUI app without terminal window.
 - If antivirus flags the executable, rebuild with the latest PyInstaller and avoid UPX compression if necessary.
 - For distribution, include any required external files (for example [database_hash.json](database_hash.json) and [baseline_files/](baseline_files/)).
+- Pastikan build dijalankan dari environment yang sama dengan dependency aplikasi. Cara paling aman: aktifkan venv lalu gunakan `python -m PyInstaller ...` (bukan perintah `pyinstaller` langsung), agar modul seperti PyMuPDF ikut terbundel.
 
 ## Project Structure
 
