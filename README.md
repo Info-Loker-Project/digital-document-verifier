@@ -148,7 +148,7 @@ pip install pyinstaller
 
 ### 3. Build Using Existing Spec File (Recommended)
 
-The repository already ****contai**ns** [main.spec](main.spec), so use:
+The repository already contains [main.spec](main.spec), so use:
 
 ```bash
 python -m PyInstaller main.spec
