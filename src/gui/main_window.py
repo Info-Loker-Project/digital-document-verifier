@@ -2,7 +2,6 @@
 import customtkinter as ctk
 from tkinter import filedialog
 from PIL import Image, ImageDraw
-import os
 FITZ_IMPORT_ERROR = None
 try:
     import fitz  # type: ignore[import-not-found]
@@ -18,6 +17,7 @@ except Exception:
             pass
         fitz = None
 
+from .theme import TACTICAL_COLORS, TACTICAL_FONTS
 from ..modules.integration import ForensicOrchestrator
 from ..utils.file_utils import is_pdf_file, get_filename
 
@@ -63,28 +63,121 @@ class MainWindow:
         
         # Authentication state
         self.reg_authenticated = False
+        self.kpi_loaded_docs_value = None
+        self.kpi_authenticity_value = None
+        self.kpi_manipulation_value = None
+        self.kpi_risk_value = None
         
         self.setup_ui()
     
     def setup_ui(self):
         """Setup main UI components."""
-        # Header
-        header_frame = ctk.CTkFrame(self.app, height=50, corner_radius=0, fg_color="#1a1a1a")
-        header_frame.pack(side="top", fill="x")
-        ctk.CTkLabel(header_frame, text="DIGITAL DOCUMENT VERIFIER",
-                     font=("Arial Black", 20), text_color="#3498db").pack(pady=10)
-        
+        # Command header
+        header_frame = ctk.CTkFrame(
+            self.app,
+            height=72,
+            corner_radius=10,
+            fg_color=TACTICAL_COLORS["bg_header"],
+            border_width=1,
+            border_color=TACTICAL_COLORS["border"],
+        )
+        header_frame.pack(side="top", fill="x", padx=14, pady=(14, 0))
+        header_frame.pack_propagate(False)
+
+        ctk.CTkLabel(
+            header_frame,
+            text="DIGITAL DOCUMENT VERIFIER",
+            font=TACTICAL_FONTS["title"],
+            text_color=TACTICAL_COLORS["text_header"],
+        ).pack(anchor="w", padx=18, pady=(10, 0))
+
+        ctk.CTkLabel(
+            header_frame,
+            text="TACTICAL MODE | OFFLINE FORENSIC ANALYSIS CORE READY",
+            font=TACTICAL_FONTS["subtitle"],
+            text_color=TACTICAL_COLORS["text_header_dim"],
+        ).pack(anchor="w", padx=18, pady=(0, 8))
+
+        header_strip = ctk.CTkFrame(
+            self.app,
+            height=3,
+            corner_radius=0,
+            fg_color=TACTICAL_COLORS["bg_header_strip"],
+        )
+        header_strip.pack(fill="x", padx=14, pady=(0, 10))
+
         # Tabview
-        self.tabview = ctk.CTkTabview(self.app, width=1000, height=600)
-        self.tabview.pack(padx=20, pady=20, fill="both", expand=True)
+        self.tabview = ctk.CTkTabview(
+            self.app,
+            width=1000,
+            height=600,
+            fg_color="transparent",
+            border_width=1,
+            border_color=TACTICAL_COLORS["border_soft"],
+            segmented_button_fg_color=TACTICAL_COLORS["bg_tab"],
+            segmented_button_selected_color=TACTICAL_COLORS["bg_tab_active"],
+            segmented_button_selected_hover_color=TACTICAL_COLORS["bg_tab_active_hover"],
+            segmented_button_unselected_color=TACTICAL_COLORS["bg_tab"],
+            segmented_button_unselected_hover_color=TACTICAL_COLORS["bg_tab_hover"],
+            text_color=TACTICAL_COLORS["text_primary"],
+            anchor="nw",
+        )
+        self.tabview.pack(padx=14, pady=(0, 14), fill="both", expand=True)
         
-        self.tab_reg = self.tabview.add("REGISTRASI DOKUMEN")
         self.tab_ver = self.tabview.add("VERIFIKASI DOKUMEN")
-        self.tab_manip = self.tabview.add("ANALISIS MANIPULASI")
+        self.tab_reg = self.tabview.add("REGISTRASI DOKUMEN")
+        # self.tab_manip = self.tabview.add("ANALISIS MANIPULASI")
+
+        self.tab_ver.configure(fg_color="transparent")
+        self.tab_reg.configure(fg_color="transparent")
+        # self.tab_manip.configure(fg_color="transparent")
         
-        self.setup_registration_tab()
         self.setup_verification_tab()
-        self.setup_manipulation_tab()
+        self.setup_registration_tab()
+        # self.setup_manipulation_tab()
+
+    def _create_tactical_card(self, parent, **kwargs):
+        """Create a consistent tactical card frame."""
+        options = {
+            "fg_color": TACTICAL_COLORS["bg_card"],
+            "corner_radius": 12,
+            "border_width": 1,
+            "border_color": TACTICAL_COLORS["border_soft"],
+        }
+        options.update(kwargs)
+        return ctk.CTkFrame(parent, **options)
+
+    def _create_ver_kpi_card(self, parent, title, value_text, accent_color):
+        """Create one KPI card for verification dashboard."""
+        card = self._create_tactical_card(parent, fg_color=TACTICAL_COLORS["bg_card_alt"])
+        card.pack(side="left", fill="both", expand=True, padx=4)
+
+        ctk.CTkLabel(
+            card,
+            text=title,
+            font=("Arial", 11, "bold"),
+            text_color=TACTICAL_COLORS["text_secondary"],
+        ).pack(anchor="w", padx=12, pady=(8, 2))
+
+        value = ctk.CTkLabel(
+            card,
+            text=value_text,
+            font=("Arial Black", 20),
+            text_color=accent_color,
+        )
+        value.pack(anchor="w", padx=12, pady=(0, 8))
+        return value
+
+    def _set_verification_kpi(self, docs=None, auth=None, manip=None, risks=None):
+        """Update KPI text values in verification tab."""
+        if docs is not None and self.kpi_loaded_docs_value is not None:
+            self.kpi_loaded_docs_value.configure(text=str(docs))
+        if auth is not None and self.kpi_authenticity_value is not None:
+            self.kpi_authenticity_value.configure(text=str(auth))
+        if manip is not None and self.kpi_manipulation_value is not None:
+            self.kpi_manipulation_value.configure(text=str(manip))
+        if risks is not None and self.kpi_risk_value is not None:
+            self.kpi_risk_value.configure(text=str(risks))
     
     def setup_registration_tab(self):
         """Setup registration tab UI with authentication screen."""
@@ -98,56 +191,129 @@ class MainWindow:
         self.frame_reg_auth.grid_rowconfigure(0, weight=1)
         
         # Center container
-        auth_container = ctk.CTkFrame(self.frame_reg_auth, fg_color="#1e1e1e", corner_radius=15)
+        auth_container = self._create_tactical_card(
+            self.frame_reg_auth,
+            width=860,
+            height=510,
+            fg_color=TACTICAL_COLORS["bg_panel_overlay"],
+            border_color=TACTICAL_COLORS["accent"],
+            border_width=1,
+            corner_radius=16,
+        )
         auth_container.place(relx=0.5, rely=0.5, anchor="center")
+        auth_container.pack_propagate(False)
         
         # Header
-        auth_header = ctk.CTkFrame(auth_container, height=80, corner_radius=0, fg_color="#2c3e50")
+        auth_header = ctk.CTkFrame(
+            auth_container,
+            height=78,
+            corner_radius=0,
+            fg_color=TACTICAL_COLORS["bg_tab"],
+        )
         auth_header.pack(fill="x", pady=(0, 0))
         auth_header.pack_propagate(False)
         
-        ctk.CTkLabel(auth_header, text="🔒 SECURITY AUTHENTICATION",
-                     font=("Arial Black", 18), text_color="#3498db").pack(expand=True)
+        ctk.CTkLabel(
+            auth_header,
+            text="SECURITY AUTHENTICATION",
+            font=("Arial Black", 18),
+            text_color=TACTICAL_COLORS["text_header"],
+        ).pack(expand=True)
         
         # Content
         auth_content = ctk.CTkFrame(auth_container, fg_color="transparent")
         auth_content.pack(fill="both", expand=True, padx=40, pady=30)
         
-        ctk.CTkLabel(auth_content, text="Area ini memerlukan autentikasi.",
-                     font=("Arial", 13), text_color="#bdc3c7").pack(pady=(0, 5))
-        ctk.CTkLabel(auth_content, text="Masukkan password untuk mengakses fitur registrasi dokumen.",
-                     font=("Arial", 11), text_color="#7f8c8d").pack(pady=(0, 25))
+        ctk.CTkLabel(
+            auth_content,
+            text="Area ini memerlukan autentikasi.",
+            font=("Arial", 13),
+            text_color=TACTICAL_COLORS["text_primary"],
+        ).pack(pady=(0, 5))
+        ctk.CTkLabel(
+            auth_content,
+            text="Masukkan password untuk mengakses fitur registrasi dokumen.",
+            font=("Arial", 11),
+            text_color=TACTICAL_COLORS["text_secondary"],
+        ).pack(pady=(0, 25))
         
         # Password entry frame
-        entry_frame = ctk.CTkFrame(auth_content, fg_color="#2c3e50", corner_radius=10)
+        entry_frame = self._create_tactical_card(
+            auth_content,
+            fg_color=TACTICAL_COLORS["bg_surface"],
+            border_color=TACTICAL_COLORS["border"],
+            corner_radius=10,
+        )
         entry_frame.pack(fill="x", pady=10)
+        entry_frame.grid_columnconfigure(1, weight=1)
         
-        ctk.CTkLabel(entry_frame, text="🔑", font=("Arial", 24)).pack(side="left", padx=(15, 10))
+        key_tag = self._create_tactical_card(
+            entry_frame,
+            fg_color=TACTICAL_COLORS["bg_panel_overlay"],
+            border_color=TACTICAL_COLORS["border_soft"],
+            corner_radius=9,
+            width=90,
+            height=44,
+        )
+        key_tag.grid(row=0, column=0, padx=(12, 8), pady=10)
+        key_tag.grid_propagate(False)
+        ctk.CTkLabel(
+            key_tag,
+            text="KEY",
+            font=("Arial", 12, "bold"),
+            text_color=TACTICAL_COLORS["accent"],
+        ).place(relx=0.5, rely=0.5, anchor="center")
         
-        self.reg_password_entry = ctk.CTkEntry(entry_frame, placeholder_text="Enter password...",
-                                               show="●", width=300, height=45, font=("Arial", 14),
-                                               border_width=0, fg_color="transparent")
-        self.reg_password_entry.pack(side="left", padx=(5, 10), fill="x", expand=True)
+        self.reg_password_entry = ctk.CTkEntry(
+            entry_frame,
+            placeholder_text="Enter password...",
+            show="●",
+            height=45,
+            font=("Arial", 14),
+            border_width=1,
+            border_color=TACTICAL_COLORS["border_soft"],
+            fg_color=TACTICAL_COLORS["bg_panel_overlay"],
+            text_color=TACTICAL_COLORS["text_primary"],
+        )
+        self.reg_password_entry.grid(row=0, column=1, padx=(0, 8), pady=10, sticky="ew")
         
         # Toggle visibility button
         self.reg_show_password = ctk.BooleanVar(value=False)
-        self.reg_toggle_btn = ctk.CTkButton(entry_frame, text="👁", width=45, height=45,
-                                            fg_color="transparent", hover_color="#34495e",
-                                            command=self.toggle_reg_password_visibility, 
-                                            font=("Arial", 18))
-        self.reg_toggle_btn.pack(side="right", padx=10)
+        self.reg_toggle_btn = ctk.CTkButton(
+            entry_frame,
+            text="SHOW",
+            width=90,
+            height=45,
+            fg_color=TACTICAL_COLORS["bg_tab"],
+            hover_color=TACTICAL_COLORS["bg_tab_hover"],
+            border_width=1,
+            border_color=TACTICAL_COLORS["border_soft"],
+            command=self.toggle_reg_password_visibility,
+            font=("Arial", 11, "bold"),
+        )
+        self.reg_toggle_btn.grid(row=0, column=2, padx=(0, 12), pady=10)
         
         # Error message label (hidden initially)
-        self.lbl_auth_error = ctk.CTkLabel(auth_content, text="", 
-                                           font=("Arial", 11), text_color="#e74c3c")
+        self.lbl_auth_error = ctk.CTkLabel(
+            auth_content,
+            text="",
+            font=("Arial", 11),
+            text_color=TACTICAL_COLORS["status_danger"],
+        )
         self.lbl_auth_error.pack(pady=(5, 0))
         
         # Verify button
-        self.btn_reg_verify = ctk.CTkButton(auth_content, text="🔓 VERIFY & ACCESS",
-                                            height=50, width=280,
-                                            font=("Arial Black", 14),
-                                            fg_color="#27ae60", hover_color="#2ecc71",
-                                            command=self.verify_registration_access)
+        self.btn_reg_verify = ctk.CTkButton(
+            auth_content,
+            text="VERIFY AND ACCESS",
+            height=50,
+            width=280,
+            font=("Arial Black", 14),
+            fg_color=TACTICAL_COLORS["accent"],
+            hover_color=TACTICAL_COLORS["accent_glow"],
+            text_color=TACTICAL_COLORS["bg_root"],
+            command=self.verify_registration_access,
+        )
         self.btn_reg_verify.pack(pady=(25, 10))
         
         # Bind Enter key
@@ -158,62 +324,130 @@ class MainWindow:
         self.frame_reg_content.grid_columnconfigure(0, weight=1)
         
         # Authenticated header
-        auth_status_frame = ctk.CTkFrame(self.frame_reg_content, fg_color="#27ae60", height=40)
+        auth_status_frame = self._create_tactical_card(
+            self.frame_reg_content,
+            fg_color=TACTICAL_COLORS["bg_card_alt"],
+            border_color=TACTICAL_COLORS["status_success"],
+            height=44,
+            corner_radius=10,
+        )
         auth_status_frame.grid(row=0, column=0, sticky="ew", padx=20, pady=(10, 0))
         
         status_inner = ctk.CTkFrame(auth_status_frame, fg_color="transparent")
         status_inner.pack(fill="x", padx=10, pady=8)
         
-        ctk.CTkLabel(status_inner, text="✓ AUTHENTICATED", 
-                     font=("Arial Black", 11), text_color="white").pack(side="left")
+        ctk.CTkLabel(
+            status_inner,
+            text="AUTHENTICATED",
+            font=("Arial Black", 11),
+            text_color=TACTICAL_COLORS["status_success"],
+        ).pack(side="left")
         
-        self.btn_reg_lock = ctk.CTkButton(status_inner, text="🔒 LOCK", 
-                                          width=80, height=28,
-                                          fg_color="#1e8449", hover_color="#145a32",
-                                          font=("Arial", 10, "bold"),
-                                          command=self.lock_registration)
+        self.btn_reg_lock = ctk.CTkButton(
+            status_inner,
+            text="LOCK",
+            width=100,
+            height=28,
+            fg_color=TACTICAL_COLORS["bg_tab"],
+            hover_color=TACTICAL_COLORS["bg_tab_hover"],
+            border_width=1,
+            border_color=TACTICAL_COLORS["status_success"],
+            font=("Arial", 10, "bold"),
+            command=self.lock_registration,
+        )
         self.btn_reg_lock.pack(side="right")
         
         # Info banner
-        info_frame = ctk.CTkFrame(self.frame_reg_content, fg_color="#2c3e50")
+        info_frame = self._create_tactical_card(
+            self.frame_reg_content,
+            fg_color=TACTICAL_COLORS["bg_tab"],
+            border_color=TACTICAL_COLORS["accent"],
+        )
         info_frame.grid(row=1, column=0, padx=20, pady=10, sticky="ew")
-        ctk.CTkLabel(info_frame, text="UNGGAH FILE ASLI/ORIGINAL KE DATABASE LOKAL.",
-                     font=("Arial", 12, "bold")).pack(pady=10)
+        ctk.CTkLabel(
+            info_frame,
+            text="UNGGAH FILE ASLI / ORIGINAL KE DATABASE LOKAL.",
+            font=("Arial", 12, "bold"),
+            text_color=TACTICAL_COLORS["text_primary"],
+        ).pack(pady=10)
         
         # Upload button
-        self.btn_reg_upload = ctk.CTkButton(self.frame_reg_content, text="📂 PILIH FILE ASLI",
-                                           command=self.reg_select_file, height=40, font=("Arial", 14))
+        self.btn_reg_upload = ctk.CTkButton(
+            self.frame_reg_content,
+            text="PILIH FILE ASLI",
+            command=self.reg_select_file,
+            height=40,
+            font=("Arial", 14, "bold"),
+            fg_color=TACTICAL_COLORS["accent"],
+            hover_color=TACTICAL_COLORS["accent_glow"],
+            text_color=TACTICAL_COLORS["bg_root"],
+        )
         self.btn_reg_upload.grid(row=2, column=0, padx=20, pady=20)
         
-        self.lbl_reg_filename = ctk.CTkLabel(self.frame_reg_content, text="Tidak ada file dipilih", font=("Arial", 12))
+        self.lbl_reg_filename = ctk.CTkLabel(
+            self.frame_reg_content,
+            text="Tidak ada file dipilih",
+            font=("Arial", 12),
+            text_color=TACTICAL_COLORS["text_secondary"],
+        )
         self.lbl_reg_filename.grid(row=3, column=0)
         
         # Input frame
-        self.frame_reg_input = ctk.CTkFrame(self.frame_reg_content)
+        self.frame_reg_input = self._create_tactical_card(
+            self.frame_reg_content,
+            fg_color=TACTICAL_COLORS["bg_card_alt"],
+            border_color=TACTICAL_COLORS["border"],
+        )
         self.frame_reg_input.grid(row=4, column=0, padx=20, pady=20)
         
-        ctk.CTkLabel(self.frame_reg_input, text="Deskripsi/Catatan File:", anchor="w").pack(fill="x", padx=10, pady=5)
-        self.entry_reg_desc = ctk.CTkEntry(self.frame_reg_input, width=400,
-                                          placeholder_text="Contoh: Peta Operasi Wilayah A (Tgl 12/12)")
+        ctk.CTkLabel(
+            self.frame_reg_input,
+            text="Deskripsi/Catatan File:",
+            anchor="w",
+            text_color=TACTICAL_COLORS["text_primary"],
+        ).pack(fill="x", padx=10, pady=5)
+        self.entry_reg_desc = ctk.CTkEntry(
+            self.frame_reg_input,
+            width=440,
+            placeholder_text="Contoh: Peta Operasi Wilayah A (Tgl 12/12)",
+            fg_color=TACTICAL_COLORS["bg_panel_overlay"],
+            border_color=TACTICAL_COLORS["border_soft"],
+            text_color=TACTICAL_COLORS["text_primary"],
+        )
         self.entry_reg_desc.pack(padx=10, pady=10)
         
-        self.lbl_reg_hash_preview = ctk.CTkLabel(self.frame_reg_input, text="Hash: -", text_color="gray")
+        self.lbl_reg_hash_preview = ctk.CTkLabel(
+            self.frame_reg_input,
+            text="Hash: -",
+            text_color=TACTICAL_COLORS["text_secondary"],
+            font=("Consolas", 11),
+        )
         self.lbl_reg_hash_preview.pack(pady=5)
         
         # Save button
-        self.btn_reg_save = ctk.CTkButton(self.frame_reg_content, text="SIMPAN KE DATABASE",
-                                         command=self.reg_save_action, state="disabled", fg_color="green")
+        self.btn_reg_save = ctk.CTkButton(
+            self.frame_reg_content,
+            text="SIMPAN KE DATABASE",
+            command=self.reg_save_action,
+            state="disabled",
+            fg_color=TACTICAL_COLORS["status_success"],
+            hover_color=TACTICAL_COLORS["status_success_hover"],
+            text_color=TACTICAL_COLORS["bg_root"],
+            font=("Arial", 13, "bold"),
+            width=220,
+            height=42,
+        )
         self.btn_reg_save.grid(row=5, column=0, pady=20)
     
     def toggle_reg_password_visibility(self):
         """Toggle password visibility in registration auth."""
         if self.reg_show_password.get():
             self.reg_password_entry.configure(show="●")
-            self.reg_toggle_btn.configure(text="👁")
+            self.reg_toggle_btn.configure(text="SHOW")
             self.reg_show_password.set(False)
         else:
             self.reg_password_entry.configure(show="")
-            self.reg_toggle_btn.configure(text="👁‍🗨")
+            self.reg_toggle_btn.configure(text="HIDE")
             self.reg_show_password.set(True)
     
     def verify_registration_access(self):
@@ -251,106 +485,249 @@ class MainWindow:
         self.tab_ver.grid_rowconfigure(0, weight=1)
         
         # Sidebar
-        self.ver_sidebar = ctk.CTkFrame(self.tab_ver, width=250)
+        self.ver_sidebar = self._create_tactical_card(
+            self.tab_ver,
+            width=270,
+            fg_color=TACTICAL_COLORS["bg_card_alt"],
+            border_color=TACTICAL_COLORS["border"],
+        )
         self.ver_sidebar.grid(row=0, column=0, sticky="nsew", padx=10, pady=10)
         
-        ctk.CTkLabel(self.ver_sidebar, text="INPUT DOKUMEN", font=("Arial", 14, "bold")).pack(pady=10)
+        ctk.CTkLabel(
+            self.ver_sidebar,
+            text="INPUT DOKUMEN",
+            font=("Arial", 14, "bold"),
+            text_color=TACTICAL_COLORS["text_primary"],
+        ).pack(pady=(14, 8))
         
-        self.btn_ver_upload = ctk.CTkButton(self.ver_sidebar, text="📂 BUKA DOKUMEN",
-                                           command=self.ver_select_file)
-        self.btn_ver_upload.pack(padx=20, pady=10)
+        self.btn_ver_upload = ctk.CTkButton(
+            self.ver_sidebar,
+            text="BUKA DOKUMEN PDF",
+            command=self.ver_select_file,
+            fg_color=TACTICAL_COLORS["accent"],
+            hover_color=TACTICAL_COLORS["accent_glow"],
+            text_color=TACTICAL_COLORS["bg_root"],
+            font=("Arial", 12, "bold"),
+            height=38,
+        )
+        self.btn_ver_upload.pack(padx=20, pady=(0, 12))
+
+        preview_card = self._create_tactical_card(
+            self.ver_sidebar,
+            fg_color=TACTICAL_COLORS["bg_surface"],
+            border_color=TACTICAL_COLORS["border"],
+        )
+        preview_card.pack(padx=10, pady=(0, 18), fill="x")
         
-        self.ver_preview_label = ctk.CTkLabel(self.ver_sidebar, text="[Preview Area]",
-                                             width=220, height=220, fg_color="black")
-        self.ver_preview_label.pack(padx=10, pady=20)
+        ctk.CTkLabel(
+            preview_card,
+            text="PREVIEW DOKUMEN",
+            font=("Arial", 11, "bold"),
+            text_color=TACTICAL_COLORS["text_secondary"],
+        ).pack(anchor="w", padx=10, pady=(8, 4))
+
+        self.ver_preview_label = ctk.CTkLabel(
+            preview_card,
+            text="[Preview Area]",
+            width=220,
+            height=220,
+            fg_color=TACTICAL_COLORS["bg_panel_overlay"],
+            text_color=TACTICAL_COLORS["text_secondary"],
+            corner_radius=8,
+        )
+        self.ver_preview_label.pack(padx=10, pady=(0, 10))
 
         self.btn_ver_doc_analysis = ctk.CTkButton(
             self.ver_sidebar,
             text="Analisis Dokumen",
             command=self.open_document_analysis_window,
-            fg_color="#2980b9",
-            hover_color="#2471a3",
+            fg_color=TACTICAL_COLORS["bg_tab"],
+            hover_color=TACTICAL_COLORS["bg_tab_hover"],
+            border_width=1,
+            border_color=TACTICAL_COLORS["status_info"],
             state="disabled",
+            font=("Arial", 12, "bold"),
         )
         self.btn_ver_doc_analysis.pack(padx=20, pady=(0, 10))
                 
         
         # Main panel
-        self.ver_main = ctk.CTkFrame(self.tab_ver)
+        self.ver_main = self._create_tactical_card(
+            self.tab_ver,
+            fg_color=TACTICAL_COLORS["bg_card"],
+            border_color=TACTICAL_COLORS["border"],
+        )
         self.ver_main.grid(row=0, column=1, sticky="nsew", padx=10, pady=10)
         self.ver_main.grid_columnconfigure(0, weight=1)
+        self.ver_main.grid_rowconfigure(4, weight=1)
+
+        # KPI row
+        kpi_row = ctk.CTkFrame(self.ver_main, fg_color="transparent")
+        kpi_row.grid(row=0, column=0, sticky="ew", padx=8, pady=(8, 4))
+
+        self.kpi_loaded_docs_value = self._create_ver_kpi_card(
+            kpi_row,
+            "DOKUMEN",
+            "0",
+            TACTICAL_COLORS["accent"],
+        )
+        self.kpi_authenticity_value = self._create_ver_kpi_card(
+            kpi_row,
+            "AUTHENTICITY",
+            "N/A",
+            TACTICAL_COLORS["status_success"],
+        )
+        self.kpi_manipulation_value = self._create_ver_kpi_card(
+            kpi_row,
+            "MANIPULATION",
+            "N/A",
+            TACTICAL_COLORS["status_warning"],
+        )
+        self.kpi_risk_value = self._create_ver_kpi_card(
+            kpi_row,
+            "RISK FLAGS",
+            "0",
+            TACTICAL_COLORS["status_danger"],
+        )
         
         # Verdict
-        self.frame_verdict = ctk.CTkFrame(self.ver_main, fg_color="transparent")
-        self.frame_verdict.grid(row=0, column=0, sticky="ew", pady=10)
+        self.frame_verdict = self._create_tactical_card(
+            self.ver_main,
+            fg_color=TACTICAL_COLORS["bg_card_alt"],
+            border_color=TACTICAL_COLORS["border_soft"],
+        )
+        self.frame_verdict.grid(row=1, column=0, sticky="ew", padx=10, pady=(6, 8))
         
-        ctk.CTkLabel(self.frame_verdict, text="STATUS VERIFIKASI:", font=("Arial", 12)).pack(anchor="w")
-        self.lbl_verdict = ctk.CTkLabel(self.frame_verdict, text="MENUNGGU DOKUMEN...",
-                                       font=("Arial Black", 24), text_color="gray")
-        self.lbl_verdict.pack(anchor="w")
+        ctk.CTkLabel(
+            self.frame_verdict,
+            text="STATUS VERIFIKASI:",
+            font=("Arial", 12, "bold"),
+            text_color=TACTICAL_COLORS["text_secondary"],
+        ).pack(anchor="w", padx=12, pady=(10, 2))
+        self.lbl_verdict = ctk.CTkLabel(
+            self.frame_verdict,
+            text="MENUNGGU DOKUMEN...",
+            font=("Arial Black", 24),
+            text_color=TACTICAL_COLORS["text_secondary"],
+        )
+        self.lbl_verdict.pack(anchor="w", padx=12, pady=(0, 10))
         
         # Database info
-        self.frame_db_info = ctk.CTkFrame(self.ver_main, border_width=2, border_color="gray")
-        self.frame_db_info.grid(row=1, column=0, sticky="ew", padx=10, pady=10)
-        ctk.CTkLabel(self.frame_db_info, text="PENCOCOKAN HASHING:",
-                 font=("Arial", 12, "bold")).pack(anchor="w", padx=10, pady=5)
-        self.lbl_db_result = ctk.CTkLabel(self.frame_db_info, text="-",
-                                     font=("Consolas", 12), justify="left")
+        self.frame_db_info = self._create_tactical_card(
+            self.ver_main,
+            fg_color=TACTICAL_COLORS["bg_surface"],
+            border_width=2,
+            border_color=TACTICAL_COLORS["border"],
+        )
+        self.frame_db_info.grid(row=2, column=0, sticky="ew", padx=10, pady=(0, 10))
+        ctk.CTkLabel(
+            self.frame_db_info,
+            text="PENCOCOKAN HASHING:",
+            font=("Arial", 12, "bold"),
+            text_color=TACTICAL_COLORS["text_primary"],
+        ).pack(anchor="w", padx=10, pady=5)
+        self.lbl_db_result = ctk.CTkLabel(
+            self.frame_db_info,
+            text="-",
+            font=("Consolas", 12),
+            justify="left",
+            text_color=TACTICAL_COLORS["text_secondary"],
+        )
         self.lbl_db_result.pack(anchor="w", padx=10, pady=5)
         
         # report
-        ctk.CTkLabel(self.ver_main, text="Hasil Analisis Forensik:",
-                 font=("Arial", 12, "bold")).grid(row=2, column=0, sticky="w", padx=10)
-        self.txt_ver_report = ctk.CTkTextbox(self.ver_main, height=300, font=("Consolas", 12))
-        self.txt_ver_report.grid(row=3, column=0, sticky="nsew", padx=10, pady=10)
-    
-    def setup_manipulation_tab(self):
-        """Setup manipulation analysis tab."""
-        self.tab_manip.grid_columnconfigure(0, weight=1)
-        self.tab_manip.grid_columnconfigure(1, weight=1)
-        self.tab_manip.grid_rowconfigure(1, weight=1)
-
-        info_frame = ctk.CTkFrame(self.tab_manip, fg_color="#2c3e50")
-        info_frame.grid(row=0, column=0, columnspan=2, padx=20, pady=10, sticky="ew")
         ctk.CTkLabel(
-            info_frame,
-            text="HASIL TAB INI DIISI OTOMATIS SETELAH PROSES VERIFIKASI DOKUMEN.",
+            self.ver_main,
+            text="HASIL ANALISIS FORENSIK:",
             font=("Arial", 12, "bold"),
-        ).pack(pady=10)
+            text_color=TACTICAL_COLORS["text_primary"],
+        ).grid(row=3, column=0, sticky="w", padx=10)
+        self.txt_ver_report = ctk.CTkTextbox(
+            self.ver_main,
+            height=300,
+            font=("Consolas", 12),
+            fg_color=TACTICAL_COLORS["bg_panel_overlay"],
+            border_width=1,
+            border_color=TACTICAL_COLORS["border_soft"],
+            text_color=TACTICAL_COLORS["text_primary"],
+        )
+        self.txt_ver_report.grid(row=4, column=0, sticky="nsew", padx=10, pady=(6, 10))
+        self._set_verification_kpi(docs="0", auth="N/A", manip="N/A", risks="0")
+    
+    # def setup_manipulation_tab(self):
+    #     """Setup manipulation analysis tab."""
+    #     self.tab_manip.grid_columnconfigure(0, weight=1)
+    #     self.tab_manip.grid_columnconfigure(1, weight=1)
+    #     self.tab_manip.grid_rowconfigure(1, weight=1)
 
-        # Left panel: manipulated page summary.
-        page_frame = ctk.CTkFrame(self.tab_manip)
-        page_frame.grid(row=1, column=0, sticky="nsew", padx=(20, 10), pady=(10, 20))
-        page_frame.grid_columnconfigure(0, weight=1)
-        page_frame.grid_rowconfigure(1, weight=1)
+    #     info_frame = self._create_tactical_card(
+    #         self.tab_manip,
+    #         fg_color=TACTICAL_COLORS["bg_tab"],
+    #         border_color=TACTICAL_COLORS["accent"],
+    #     )
+    #     info_frame.grid(row=0, column=0, columnspan=2, padx=20, pady=10, sticky="ew")
+    #     ctk.CTkLabel(
+    #         info_frame,
+    #         text="HASIL TAB INI DIISI OTOMATIS SETELAH PROSES VERIFIKASI DOKUMEN.",
+    #         font=("Arial", 12, "bold"),
+    #         text_color=TACTICAL_COLORS["text_primary"],
+    #     ).pack(pady=10)
 
-        ctk.CTkLabel(
-            page_frame,
-            text="MANIPULATED PAGE",
-            font=("Arial Black", 14),
-            text_color="#e74c3c",
-        ).grid(row=0, column=0, sticky="w", padx=12, pady=(12, 8))
+    #     # Left panel: manipulated page summary.
+    #     page_frame = self._create_tactical_card(
+    #         self.tab_manip,
+    #         fg_color=TACTICAL_COLORS["bg_card_alt"],
+    #         border_color=TACTICAL_COLORS["status_danger"],
+    #     )
+    #     page_frame.grid(row=1, column=0, sticky="nsew", padx=(20, 10), pady=(10, 20))
+    #     page_frame.grid_columnconfigure(0, weight=1)
+    #     page_frame.grid_rowconfigure(1, weight=1)
 
-        self.txt_manipulated_page = ctk.CTkTextbox(page_frame, font=("Consolas", 11))
-        self.txt_manipulated_page.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
+    #     ctk.CTkLabel(
+    #         page_frame,
+    #         text="MANIPULATED PAGE",
+    #         font=("Arial Black", 14),
+    #         text_color=TACTICAL_COLORS["status_danger"],
+    #     ).grid(row=0, column=0, sticky="w", padx=12, pady=(12, 8))
 
-        # Right panel: manipulated page interior (segment-level detail).
-        interior_frame = ctk.CTkFrame(self.tab_manip)
-        interior_frame.grid(row=1, column=1, sticky="nsew", padx=(10, 20), pady=(10, 20))
-        interior_frame.grid_columnconfigure(0, weight=1)
-        interior_frame.grid_rowconfigure(1, weight=1)
+    #     self.txt_manipulated_page = ctk.CTkTextbox(
+    #         page_frame,
+    #         font=("Consolas", 11),
+    #         fg_color=TACTICAL_COLORS["bg_panel_overlay"],
+    #         border_width=1,
+    #         border_color=TACTICAL_COLORS["border_soft"],
+    #         text_color=TACTICAL_COLORS["text_primary"],
+    #     )
+    #     self.txt_manipulated_page.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
 
-        ctk.CTkLabel(
-            interior_frame,
-            text="MANIPULATED PAGE INTERIOR",
-            font=("Arial Black", 14),
-            text_color="#f39c12",
-        ).grid(row=0, column=0, sticky="w", padx=12, pady=(12, 8))
+    #     # Right panel: manipulated page interior (segment-level detail).
+    #     interior_frame = self._create_tactical_card(
+    #         self.tab_manip,
+    #         fg_color=TACTICAL_COLORS["bg_card_alt"],
+    #         border_color=TACTICAL_COLORS["status_warning"],
+    #     )
+    #     interior_frame.grid(row=1, column=1, sticky="nsew", padx=(10, 20), pady=(10, 20))
+    #     interior_frame.grid_columnconfigure(0, weight=1)
+    #     interior_frame.grid_rowconfigure(1, weight=1)
 
-        self.txt_manipulated_interior = ctk.CTkTextbox(interior_frame, font=("Consolas", 11))
-        self.txt_manipulated_interior.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
+    #     ctk.CTkLabel(
+    #         interior_frame,
+    #         text="MANIPULATED PAGE INTERIOR",
+    #         font=("Arial Black", 14),
+    #         text_color=TACTICAL_COLORS["status_warning"],
+    #     ).grid(row=0, column=0, sticky="w", padx=12, pady=(12, 8))
 
-        self.reset_manipulation_tab()
+    #     self.txt_manipulated_interior = ctk.CTkTextbox(
+    #         interior_frame,
+    #         font=("Consolas", 11),
+    #         fg_color=TACTICAL_COLORS["bg_panel_overlay"],
+    #         border_width=1,
+    #         border_color=TACTICAL_COLORS["border_soft"],
+    #         text_color=TACTICAL_COLORS["text_primary"],
+    #     )
+    #     self.txt_manipulated_interior.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
+
+    #     self.reset_manipulation_tab()
 
     def reset_manipulation_tab(self):
         """Reset manipulation analysis fields to default text."""
@@ -489,21 +866,37 @@ class MainWindow:
     def ver_process_file(self):
         """Process and analyze verification file."""
         self.txt_ver_report.delete("1.0", "end")
-        self.lbl_verdict.configure(text="MENGANALISIS...", text_color="yellow")
+        self.lbl_verdict.configure(
+            text="MENGANALISIS...",
+            text_color=TACTICAL_COLORS["status_warning"],
+        )
+        self._set_verification_kpi(docs="1", auth="...", manip="...", risks="0")
         self.app.update()
 
         # Analyze file
         results = self.orchestrator.analyze_file(self.ver_file_path)
         self.last_verification_results = results
+        risk_count = len(results.get("risk_flags") or [])
 
         # Update preview (PDF-only workflow)
         if not is_pdf_file(self.ver_file_path):
             self.show_message("warning", "FORMAT TIDAK DIDUKUNG", "Saat ini hanya file PDF yang didukung.")
-            self.lbl_verdict.configure(text="FORMAT TIDAK DIDUKUNG", text_color="#f39c12")
+            self.lbl_verdict.configure(
+                text="FORMAT TIDAK DIDUKUNG",
+                text_color=TACTICAL_COLORS["status_warning"],
+            )
+            self._set_verification_kpi(docs="1", auth="N/A", manip="N/A", risks=str(risk_count))
             return
 
-        self.ver_preview_label.configure(image=None, text="Dokumen PDF")        
+        self.ver_preview_label.configure(
+            image=None,
+            text="Dokumen PDF",
+            text_color=TACTICAL_COLORS["text_primary"],
+        )
         self.btn_ver_doc_analysis.configure(state="normal")
+
+        auth_kpi = "N/A"
+        manip_kpi = "N/A"
 
         # Update database info
         content_analysis = results.get("content_analysis")
@@ -511,6 +904,8 @@ class MainWindow:
             manipulation = float(content_analysis.get("manipulation_percentage", 100.0))
             authenticity = float(content_analysis.get("authenticity_percentage", 0.0))
             baseline_name = content_analysis.get("baseline_filename", "Unknown")
+            auth_kpi = f"{authenticity:.2f}%"
+            manip_kpi = f"{manipulation:.2f}%"
 
             db_msg = (
                 "Pencocokan berbasis KONTEN PDF (bukan hash file).\n"
@@ -518,14 +913,20 @@ class MainWindow:
                 f"Authenticity: {authenticity:.2f}%\n"
                 f"Manipulation: {manipulation:.2f}%"
             )
-            self.frame_db_info.configure(border_color="#2ecc71" if manipulation <= 0 else "#e74c3c")
+            self.frame_db_info.configure(
+                border_color=(
+                    TACTICAL_COLORS["status_success"]
+                    if manipulation <= 0
+                    else TACTICAL_COLORS["status_danger"]
+                )
+            )
         elif content_analysis and content_analysis.get("error"):
             db_msg = (
                 "Pencocokan konten PDF tidak tersedia.\n"
                 f"Alasan: {content_analysis.get('error')}\n"
                 "Silakan registrasikan dokumen baseline asli terlebih dahulu."
             )
-            self.frame_db_info.configure(border_color="#f39c12")
+            self.frame_db_info.configure(border_color=TACTICAL_COLORS["status_warning"])
         elif results["db_match"]:
             db_msg = (
                 "Hash Sesuai! Ditemukan di Database.\n"
@@ -533,20 +934,32 @@ class MainWindow:
                 f"Deskripsi: {results['db_match']['description']}\n"
                 f"Terdaftar: {results['db_match']['registered_at']}"
             )
-            self.frame_db_info.configure(border_color="#2ecc71")
+            auth_kpi = "100.00%"
+            manip_kpi = "0.00%"
+            self.frame_db_info.configure(border_color=TACTICAL_COLORS["status_success"])
         else:
             db_msg = (
                 "FILE TERMANIPULASI.\n"
                 "File ini telah dimodifikasi dan hash dengan dokumen asli tidak cocok"
             )
-            self.frame_db_info.configure(border_color="#e74c3c")
+            if results.get("verdict") == "MANIPULATED":
+                auth_kpi = "0.00%"
+                manip_kpi = "100.00%"
+            self.frame_db_info.configure(border_color=TACTICAL_COLORS["status_danger"])
+
+        self._set_verification_kpi(
+            docs="1",
+            auth=auth_kpi,
+            manip=manip_kpi,
+            risks=str(risk_count),
+        )
 
         self.lbl_db_result.configure(text=db_msg)
 
         # Update verdict
         verdict_colors = {
-            "AUTHENTIC": "#2ecc71",
-            "MANIPULATED": "#e74c3c",
+            "AUTHENTIC": TACTICAL_COLORS["status_success"],
+            "MANIPULATED": TACTICAL_COLORS["status_danger"],
         }
 
         verdict_text = {
@@ -570,7 +983,7 @@ class MainWindow:
 
         self.lbl_verdict.configure(
             text=verdict_label,
-            text_color=verdict_colors.get(results["verdict"], "#e74c3c"),
+            text_color=verdict_colors.get(results["verdict"], TACTICAL_COLORS["status_danger"]),
         )
 
         # Generate report
@@ -677,13 +1090,22 @@ class MainWindow:
         image.thumbnail((190, 250))
 
         draw = ImageDraw.Draw(image)
-        marker_color = "#e74c3c" if status == "MANIPULATED" else "#2ecc71"
+        marker_color = (
+            TACTICAL_COLORS["status_danger"]
+            if status == "MANIPULATED"
+            else TACTICAL_COLORS["status_success"]
+        )
         draw.rectangle((0, 0, image.width - 1, image.height - 1), outline=marker_color, width=4)
         return image
 
     def _create_pdf_thumbnail_card(self, parent, page_no, thumb_image, page_state):
         """Create card widget for each PDF page thumbnail."""
-        card = ctk.CTkFrame(parent)
+        card = self._create_tactical_card(
+            parent,
+            fg_color=TACTICAL_COLORS["bg_card_alt"],
+            border_color=TACTICAL_COLORS["border_soft"],
+            corner_radius=10,
+        )
         card.pack(fill="x", padx=4, pady=6)
 
         ctk_thumb = ctk.CTkImage(thumb_image, size=(thumb_image.width, thumb_image.height))
@@ -695,9 +1117,13 @@ class MainWindow:
         status = page_state.get("status", "UNKNOWN")
         manip_pct = float(page_state.get("manipulation_percentage", 0.0))
         auth_pct = float(page_state.get("authenticity_percentage", 0.0))
-        status_color = "#e74c3c" if status == "MANIPULATED" else "#2ecc71"
+        status_color = (
+            TACTICAL_COLORS["status_danger"]
+            if status == "MANIPULATED"
+            else TACTICAL_COLORS["status_success"]
+        )
         if status == "UNKNOWN":
-            status_color = "#f1c40f"
+            status_color = TACTICAL_COLORS["status_warning"]
 
         info_text = (
             f"Page {page_no} | {status}\n"
@@ -718,8 +1144,8 @@ class MainWindow:
                 text="Lihat Segment",
                 width=100,
                 height=28,
-                fg_color="#c0392b",
-                hover_color="#a93226",
+                fg_color=TACTICAL_COLORS["status_danger"],
+                hover_color=TACTICAL_COLORS["status_danger_hover"],
                 command=lambda p=page_no: self.open_page_segment_preview(p),
             ).pack(anchor="e", padx=8, pady=(0, 8))
 
@@ -735,11 +1161,8 @@ class MainWindow:
         if fitz is None:
             ctk.CTkLabel(
                 self.doc_analysis_preview_frame,
-                text=(
-                    "Preview gambar PDF memerlukan PyMuPDF, tetapi modul tidak bisa diload.\n"
-                    f"Detail: {FITZ_IMPORT_ERROR or 'unknown error'}"
-                ),
-                text_color="#f39c12",
+                text="Preview gambar PDF memerlukan PyMuPDF.\nInstall: pip install PyMuPDF",
+                text_color=TACTICAL_COLORS["status_warning"],
                 justify="left",
                 wraplength=190,
             ).pack(anchor="w", padx=6, pady=6)
@@ -751,7 +1174,7 @@ class MainWindow:
             ctk.CTkLabel(
                 self.doc_analysis_preview_frame,
                 text=f"Gagal membuka preview PDF: {e}",
-                text_color="#e74c3c",
+                text_color=TACTICAL_COLORS["status_danger"],
                 justify="left",
                 wraplength=190,
             ).pack(anchor="w", padx=6, pady=6)
@@ -798,14 +1221,24 @@ class MainWindow:
         self.doc_analysis_window.title("Analisis Dokumen PDF")
         self.doc_analysis_window.geometry("1080x760")
         self.doc_analysis_window.transient(self.app)
+        self.doc_analysis_window.configure(fg_color=TACTICAL_COLORS["bg_root"])
 
-        root = ctk.CTkFrame(self.doc_analysis_window)
+        root = self._create_tactical_card(
+            self.doc_analysis_window,
+            fg_color=TACTICAL_COLORS["bg_surface"],
+            border_color=TACTICAL_COLORS["border"],
+        )
         root.pack(fill="both", expand=True, padx=12, pady=12)
         root.grid_columnconfigure(0, weight=3)
         root.grid_columnconfigure(1, weight=2)
         root.grid_rowconfigure(1, weight=1)
 
-        top_bar = ctk.CTkFrame(root, fg_color="#2c3e50")
+        top_bar = self._create_tactical_card(
+            root,
+            fg_color=TACTICAL_COLORS["bg_tab"],
+            border_color=TACTICAL_COLORS["accent"],
+            corner_radius=10,
+        )
         top_bar.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 10))
         top_bar.grid_columnconfigure(0, weight=1)
 
@@ -813,15 +1246,17 @@ class MainWindow:
             top_bar,
             text="ANALISIS DOKUMEN PDF",
             font=("Arial Black", 14),
-            text_color="#ecf0f1",
+            text_color=TACTICAL_COLORS["text_header"],
         ).grid(row=0, column=0, sticky="w", padx=12, pady=10)
 
         ctk.CTkButton(
             top_bar,
             text="Kembali",
             width=100,
-            fg_color="#7f8c8d",
-            hover_color="#707b7c",
+            fg_color=TACTICAL_COLORS["bg_card_alt"],
+            hover_color=TACTICAL_COLORS["bg_tab_hover"],
+            border_width=1,
+            border_color=TACTICAL_COLORS["border_soft"],
             command=self.doc_analysis_window.withdraw,
         ).grid(row=0, column=1, padx=(0, 10), pady=8)
 
@@ -831,14 +1266,23 @@ class MainWindow:
             justify="left",
             anchor="w",
             font=("Consolas", 11),
+            text_color=TACTICAL_COLORS["text_secondary"],
         )
         self.doc_analysis_summary_label.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(8, 8))
 
-        self.doc_analysis_preview_frame = ctk.CTkScrollableFrame(root)
+        self.doc_analysis_preview_frame = ctk.CTkScrollableFrame(
+            root,
+            fg_color=TACTICAL_COLORS["bg_card_alt"],
+            corner_radius=10,
+        )
         self.doc_analysis_preview_frame.grid(row=1, column=0, sticky="nsew", padx=(0, 8))
         self._bind_doc_preview_mousewheel(self.doc_analysis_preview_frame)
 
-        detail_frame = ctk.CTkFrame(root)
+        detail_frame = self._create_tactical_card(
+            root,
+            fg_color=TACTICAL_COLORS["bg_card_alt"],
+            border_color=TACTICAL_COLORS["border_soft"],
+        )
         detail_frame.grid(row=1, column=1, sticky="nsew", padx=(8, 0))
         detail_frame.grid_columnconfigure(0, weight=1)
         detail_frame.grid_rowconfigure(2, weight=1)
@@ -847,7 +1291,7 @@ class MainWindow:
             detail_frame,
             text="Preview Segment Termanipulasi",
             font=("Arial Black", 12),
-            text_color="#f39c12",
+            text_color=TACTICAL_COLORS["status_warning"],
         ).grid(row=0, column=0, sticky="w", padx=10, pady=(10, 6))
 
         nav_frame = ctk.CTkFrame(detail_frame, fg_color="transparent")
@@ -859,6 +1303,10 @@ class MainWindow:
             text="◀",
             width=36,
             height=28,
+            fg_color=TACTICAL_COLORS["bg_tab"],
+            hover_color=TACTICAL_COLORS["bg_tab_hover"],
+            border_width=1,
+            border_color=TACTICAL_COLORS["border_soft"],
             state="disabled",
             command=self.show_prev_segment,
         )
@@ -870,6 +1318,7 @@ class MainWindow:
             font=("Consolas", 10),
             justify="left",
             anchor="w",
+            text_color=TACTICAL_COLORS["text_secondary"],
         )
         self.doc_analysis_segment_nav_label.grid(row=0, column=1, sticky="ew")
 
@@ -878,6 +1327,10 @@ class MainWindow:
             text="▶",
             width=36,
             height=28,
+            fg_color=TACTICAL_COLORS["bg_tab"],
+            hover_color=TACTICAL_COLORS["bg_tab_hover"],
+            border_width=1,
+            border_color=TACTICAL_COLORS["border_soft"],
             state="disabled",
             command=self.show_next_segment,
         )
@@ -893,20 +1346,21 @@ class MainWindow:
             compare_frame,
             text="Asli (Baseline)",
             font=("Arial", 11, "bold"),
-            text_color="#2ecc71",
+            text_color=TACTICAL_COLORS["status_success"],
         ).grid(row=0, column=0, sticky="w", padx=(0, 6), pady=(0, 4))
 
         ctk.CTkLabel(
             compare_frame,
             text="Manipulated (Detected)",
             font=("Arial", 11, "bold"),
-            text_color="#e74c3c",
+            text_color=TACTICAL_COLORS["status_danger"],
         ).grid(row=0, column=1, sticky="w", padx=(6, 0), pady=(0, 4))
 
         self.doc_analysis_segment_baseline_image_label = ctk.CTkLabel(
             compare_frame,
             text="Klik 'Lihat Segment'\nuntuk menampilkan perbandingan.",
-            fg_color="#111111",
+            fg_color=TACTICAL_COLORS["bg_panel_overlay"],
+            text_color=TACTICAL_COLORS["text_secondary"],
             corner_radius=8,
             justify="center",
             wraplength=170,
@@ -916,7 +1370,8 @@ class MainWindow:
         self.doc_analysis_segment_manipulated_image_label = ctk.CTkLabel(
             compare_frame,
             text="Klik 'Lihat Segment'\nuntuk menampilkan perbandingan.",
-            fg_color="#111111",
+            fg_color=TACTICAL_COLORS["bg_panel_overlay"],
+            text_color=TACTICAL_COLORS["text_secondary"],
             corner_radius=8,
             justify="center",
             wraplength=170,
@@ -929,6 +1384,7 @@ class MainWindow:
             font=("Consolas", 10),
             justify="left",
             anchor="w",
+            text_color=TACTICAL_COLORS["text_secondary"],
             wraplength=360,
         )
         self.doc_analysis_segment_info_label.grid(row=3, column=0, sticky="ew", padx=10, pady=(0, 10))
@@ -957,7 +1413,12 @@ class MainWindow:
         )
 
         if self.doc_analysis_summary_label:
-            self.doc_analysis_summary_label.configure(text=summary_text)
+            summary_color = (
+                TACTICAL_COLORS["status_success"]
+                if manip_pct <= 0
+                else TACTICAL_COLORS["status_warning"]
+            )
+            self.doc_analysis_summary_label.configure(text=summary_text, text_color=summary_color)
 
         manipulated_sections = content_analysis.get("manipulated_sections", [])
         self.doc_analysis_page_segments = {}
@@ -1153,7 +1614,12 @@ class MainWindow:
             )
             if highlight_note:
                 info += f"\nCatatan: {highlight_note}"
-            self.doc_analysis_segment_info_label.configure(text=info)
+            info_color = (
+                TACTICAL_COLORS["status_danger"]
+                if status in ("modified", "inserted", "deleted_or_replaced")
+                else TACTICAL_COLORS["text_secondary"]
+            )
+            self.doc_analysis_segment_info_label.configure(text=info, text_color=info_color)
 
     def display_image_ver(self, pil_image):
         ratio = pil_image.width / pil_image.height
@@ -1165,13 +1631,14 @@ class MainWindow:
 
 
     def show_message(self, msg_type, title, message):
-        """Show elegant message dialog."""
+        """Show tactical message dialog."""
         dialog = ctk.CTkToplevel(self.app)
         dialog.title(title)
-        dialog.geometry("450x250")
+        dialog.geometry("520x320")
         dialog.resizable(False, False)
         dialog.transient(self.app)
         dialog.grab_set()
+        dialog.configure(fg_color=TACTICAL_COLORS["bg_surface"])
 
         dialog.update_idletasks()
         width = dialog.winfo_width()
@@ -1180,50 +1647,80 @@ class MainWindow:
         y = (dialog.winfo_screenheight() // 2) - (height // 2)
         dialog.geometry(f"{width}x{height}+{x}+{y}")
 
-        colors = {
-            "success": {"bg": "#27ae60", "icon": "✓"},
-            "error": {"bg": "#e74c3c", "icon": "✖"},
-            "warning": {"bg": "#f39c12", "icon": "⚠"},
+        styles = {
+            "success": {
+                "line": TACTICAL_COLORS["status_success"],
+                "hover": TACTICAL_COLORS["status_success_hover"],
+                "icon": "[ OK ]",
+            },
+            "error": {
+                "line": TACTICAL_COLORS["status_danger"],
+                "hover": TACTICAL_COLORS["status_danger_hover"],
+                "icon": "[ !! ]",
+            },
+            "warning": {
+                "line": TACTICAL_COLORS["status_warning"],
+                "hover": TACTICAL_COLORS["status_warning_hover"],
+                "icon": "[ .. ]",
+            },
+            "info": {
+                "line": TACTICAL_COLORS["status_info"],
+                "hover": TACTICAL_COLORS["status_info_hover"],
+                "icon": "[ i ]",
+            },
         }
 
-        color = colors.get(msg_type, colors["warning"])
+        style = styles.get(msg_type, styles["info"])
 
-        header_frame = ctk.CTkFrame(
-            dialog, height=80, corner_radius=0, fg_color=color["bg"]
+        root_card = ctk.CTkFrame(
+            dialog,
+            corner_radius=16,
+            fg_color=TACTICAL_COLORS["bg_card"],
+            border_width=1,
+            border_color=TACTICAL_COLORS["border"],
         )
-        header_frame.pack(fill="x", pady=(0, 20))
+        root_card.pack(fill="both", expand=True, padx=16, pady=16)
+
+        top_bar = ctk.CTkFrame(
+            root_card,
+            fg_color=TACTICAL_COLORS["bg_panel_overlay"],
+            corner_radius=12,
+            border_width=1,
+            border_color=style["line"],
+        )
+        top_bar.pack(fill="x", padx=14, pady=(14, 10), ipady=8)
 
         ctk.CTkLabel(
-            header_frame,
-            text=color["icon"],
-            font=("Arial Black", 48),
-            text_color="white",
-        ).pack(pady=15)
+            top_bar,
+            text=f"{style['icon']}    {title.upper()}",
+            font=("Arial Black", 13),
+            text_color=style["line"],
+            anchor="w",
+        ).pack(fill="x", padx=12, pady=6)
 
-        content_frame = ctk.CTkFrame(dialog, fg_color="transparent")
-        content_frame.pack(fill="both", expand=True, padx=30)
-
-        ctk.CTkLabel(
-            content_frame,
-            text=title,
-            font=("Arial Black", 14),
-            text_color=color["bg"],
-        ).pack(pady=(10, 5))
+        body = ctk.CTkFrame(root_card, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=16, pady=(0, 8))
 
         ctk.CTkLabel(
-            content_frame,
+            body,
             text=message,
-            font=("Arial", 11),
-            text_color="#ecf0f1",
-        ).pack(pady=5)
+            font=("Arial", 12),
+            text_color=TACTICAL_COLORS["text_secondary"],
+            justify="left",
+            wraplength=455,
+            anchor="w",
+        ).pack(fill="x", pady=(4, 10))
 
         ctk.CTkButton(
-            content_frame,
-            text="OK",
-            width=200,
-            height=100,
-            fg_color=color["bg"],
-            hover_color=color["bg"],
-            font=("Arial", 12, "bold"),
+            body,
+            text="ACKNOWLEDGE",
+            width=180,
+            height=38,
+            corner_radius=10,
+            fg_color=style["line"],
+            hover_color=style["hover"],
+            font=("Arial", 11, "bold"),
             command=dialog.destroy,
-        ).pack(pady=20)
+        ).pack(anchor="e", pady=(4, 8))
+
+        dialog.focus_force()
