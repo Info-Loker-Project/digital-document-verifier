@@ -908,7 +908,6 @@ class MainWindow:
             manip_kpi = f"{manipulation:.2f}%"
 
             db_msg = (
-                "Pencocokan berbasis KONTEN PDF (bukan hash file).\n"
                 f"Baseline: {baseline_name}\n"
                 f"Authenticity: {authenticity:.2f}%\n"
                 f"Manipulation: {manipulation:.2f}%"
