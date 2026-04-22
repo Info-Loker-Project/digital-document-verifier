@@ -2,10 +2,20 @@
 import customtkinter as ctk
 from tkinter import filedialog
 from PIL import Image, ImageDraw
+FITZ_IMPORT_ERROR = None
 try:
     import fitz  # type: ignore[import-not-found]
 except Exception:
-    fitz = None
+    try:
+        import pymupdf as fitz  # type: ignore[import-not-found]
+    except Exception:
+        FITZ_IMPORT_ERROR = "Tidak bisa import fitz/pymupdf."
+        try:
+            import traceback
+            FITZ_IMPORT_ERROR = traceback.format_exc(limit=1).strip()
+        except Exception:
+            pass
+        fitz = None
 
 from .theme import TACTICAL_COLORS, TACTICAL_FONTS
 from ..modules.integration import ForensicOrchestrator
@@ -801,8 +811,15 @@ class MainWindow:
             )
 
     def reg_select_file(self):
-        path = filedialog.askopenfilename()
+        path = filedialog.askopenfilename(
+            title="Pilih Dokumen Asli (PDF)",
+            filetypes=[("PDF Files", "*.pdf")],
+        )
         if path:
+            if not is_pdf_file(path):
+                self.show_message("warning", "FORMAT TIDAK DIDUKUNG", "Input dokumen asli hanya menerima file PDF.")
+                return
+
             self.reg_file_path = path
             filename = get_filename(path)
             self.lbl_reg_filename.configure(text=f"File Terpilih: {filename}")
@@ -1065,7 +1082,8 @@ class MainWindow:
     def _render_pdf_page_image(self, page, status):
         """Render one PDF page to PIL thumbnail and add status mark."""
         if fitz is None:
-            raise RuntimeError("PyMuPDF belum terpasang.")
+            detail = FITZ_IMPORT_ERROR or "PyMuPDF tidak tersedia saat runtime EXE."
+            raise RuntimeError(f"PyMuPDF tidak tersedia: {detail}")
         matrix = fitz.Matrix(1.3, 1.3)
         pix = page.get_pixmap(matrix=matrix, alpha=False)
         image = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
@@ -1143,7 +1161,10 @@ class MainWindow:
         if fitz is None:
             ctk.CTkLabel(
                 self.doc_analysis_preview_frame,
-                text="Preview gambar PDF memerlukan PyMuPDF.\nInstall: pip install PyMuPDF",
+                text=(
+                    "Preview gambar PDF memerlukan PyMuPDF, tetapi modul tidak bisa diload.\n"
+                    f"Detail: {FITZ_IMPORT_ERROR or 'unknown error'}"
+                ),
                 text_color=TACTICAL_COLORS["status_warning"],
                 justify="left",
                 wraplength=190,
