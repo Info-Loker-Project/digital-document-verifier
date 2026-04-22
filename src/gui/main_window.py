@@ -1161,7 +1161,10 @@ class MainWindow:
         if fitz is None:
             ctk.CTkLabel(
                 self.doc_analysis_preview_frame,
-                text="Preview gambar PDF memerlukan PyMuPDF.\nInstall: pip install PyMuPDF",
+                text=(
+                    "Preview gambar PDF memerlukan PyMuPDF, tetapi modul tidak bisa diload.\n"
+                    f"Detail: {FITZ_IMPORT_ERROR or 'unknown error'}"
+                ),
                 text_color=TACTICAL_COLORS["status_warning"],
                 justify="left",
                 wraplength=190,
