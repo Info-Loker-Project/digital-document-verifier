@@ -1,7 +1,7 @@
 """Main window layout and components."""
 import customtkinter as ctk
 from tkinter import filedialog
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 FITZ_IMPORT_ERROR = None
 try:
     import fitz  # type: ignore[import-not-found]
@@ -1078,8 +1078,30 @@ class MainWindow:
                 }
         return status_map
 
+    def _apply_pdf_status_label(self, image, label_text, fill_color):
+        """Draw a visible status label on a rendered PDF preview image."""
+        if not label_text:
+            return image
+
+        draw = ImageDraw.Draw(image)
+        font = ImageFont.load_default()
+        padding_x = 10
+        padding_y = 6
+        text_bbox = draw.textbbox((0, 0), label_text, font=font)
+        text_width = text_bbox[2] - text_bbox[0]
+        text_height = text_bbox[3] - text_bbox[1]
+
+        box_left = 10
+        box_top = 10
+        box_right = box_left + text_width + (padding_x * 2)
+        box_bottom = box_top + text_height + (padding_y * 2)
+
+        draw.rectangle((box_left, box_top, box_right, box_bottom), fill=fill_color, outline=(255, 255, 255))
+        draw.text((box_left + padding_x, box_top + padding_y), label_text, fill=(255, 255, 255), font=font)
+        return image
+
     def _render_pdf_page_image(self, page, status):
-        """Render one PDF page to PIL thumbnail and add status mark."""
+        """Render one PDF page to PIL thumbnail and add status label."""
         if fitz is None:
             detail = FITZ_IMPORT_ERROR or "PyMuPDF tidak tersedia saat runtime EXE."
             raise RuntimeError(f"PyMuPDF tidak tersedia: {detail}")
@@ -1088,14 +1110,21 @@ class MainWindow:
         image = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
         image.thumbnail((190, 250))
 
-        draw = ImageDraw.Draw(image)
         marker_color = (
             TACTICAL_COLORS["status_danger"]
             if status == "MANIPULATED"
             else TACTICAL_COLORS["status_success"]
         )
+        if status == "MANIPULATED":
+            label_text = "DOKUMEN TIDAK ASLI"
+        elif status == "AUTHENTIC":
+            label_text = "DOKUMEN ASLI"
+        else:
+            label_text = "STATUS PDF"
+
+        draw = ImageDraw.Draw(image)
         draw.rectangle((0, 0, image.width - 1, image.height - 1), outline=marker_color, width=4)
-        return image
+        return self._apply_pdf_status_label(image, label_text, marker_color)
 
     def _create_pdf_thumbnail_card(self, parent, page_no, thumb_image, page_state):
         """Create card widget for each PDF page thumbnail."""
@@ -1520,6 +1549,11 @@ class MainWindow:
 
             image = Image.alpha_composite(rgba_image, overlay).convert("RGB")
 
+            label_text = (segment.get("_watermark_label") or "").strip()
+            if label_text:
+                label_color = segment.get("_watermark_color", (39, 174, 96))
+                image = self._apply_pdf_status_label(image, label_text, label_color)
+
             image.thumbnail((390, 560))
             return image, rect_count
         finally:
@@ -1541,17 +1575,25 @@ class MainWindow:
 
         results = self.last_verification_results or {}
         content_analysis = results.get("content_analysis") or {}
-        baseline_path = content_analysis.get("baseline_path")
+        baseline_path = (
+            content_analysis.get("baseline_original_path")
+            or content_analysis.get("original_baseline_path")
+            or content_analysis.get("baseline_path")
+        )
 
         baseline_segment = {
             "_pdf_path": baseline_path,
             "highlight_query": "",
             "_mark_if_no_match": False,
+            "_watermark_label": "DOKUMEN ASLI",
+            "_watermark_color": TACTICAL_COLORS["status_success"],
         }
         manipulated_segment = {
             **segment,
             "_pdf_path": self.ver_file_path,
             "_mark_if_no_match": False,
+            "_watermark_label": "DOKUMEN TERUNGGAH",
+            "_watermark_color": TACTICAL_COLORS["status_warning"],
         }
 
         baseline_image, _ = self._render_highlighted_segment_page(page_no, baseline_segment)

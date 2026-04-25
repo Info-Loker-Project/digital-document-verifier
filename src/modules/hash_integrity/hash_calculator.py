@@ -98,7 +98,7 @@ class HashCalculator:
             print(f"DB List Error: {e}")
             return []
     
-    def save_hash_to_db(self, file_hash, filename, description, baseline_path=None, hashes=None):
+    def save_hash_to_db(self, file_hash, filename, description, baseline_path=None, original_baseline_path=None, hashes=None):
         """Save file hash to database.
         
         Args:
@@ -106,6 +106,7 @@ class HashCalculator:
             filename (str): Original filename
             description (str): File description
             baseline_path (str, optional): Stored baseline file path
+            original_baseline_path (str, optional): Original PDF path used for analysis
             hashes (dict, optional): Additional hash algorithms
             
         Returns:
@@ -124,6 +125,8 @@ class HashCalculator:
                 entry["hashes"] = hashes
             if baseline_path:
                 entry["baseline_path"] = baseline_path
+            if original_baseline_path:
+                entry["original_baseline_path"] = original_baseline_path
 
             # Merge with existing entry to preserve additional fields.
             if file_hash in data["files"] and isinstance(data["files"][file_hash], dict):

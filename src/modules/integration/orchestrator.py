@@ -50,8 +50,35 @@ class ForensicOrchestrator:
             "sha512": hashlib.sha512(file_bytes).hexdigest(),
         }
 
+    @staticmethod
+    def _create_pdf_label_copy(source_path, target_path, label_text="DOKUMEN ASLI"):
+        """Create a PDF copy with an embedded visible label on each page."""
+        try:
+            import fitz  # type: ignore[import-not-found]
+        except Exception as exc:
+            raise RuntimeError(f"PyMuPDF tidak tersedia untuk menambahkan label PDF: {exc}") from exc
+
+        doc = fitz.open(source_path)
+        try:
+            for page in doc:
+                page_rect = page.rect
+                label_rect = fitz.Rect(36, 24, max(72, page_rect.width - 36), 56)
+                page.draw_rect(label_rect, color=(0.13, 0.52, 0.27), fill=(0.13, 0.52, 0.27), overlay=True)
+                page.insert_textbox(
+                    label_rect,
+                    label_text,
+                    fontname="helv",
+                    fontsize=14,
+                    color=(1, 1, 1),
+                    align=fitz.TEXT_ALIGN_CENTER,
+                )
+
+            doc.save(target_path, deflate=True, garbage=4)
+        finally:
+            doc.close()
+
     def _store_baseline_copy(self, filepath, file_hash):
-        """Copy baseline file to local baseline storage and return target path."""
+        """Copy baseline file to local storage and return original and display paths."""
         baseline_dir = "baseline_files"
         os.makedirs(baseline_dir, exist_ok=True)
 
@@ -59,8 +86,17 @@ class ForensicOrchestrator:
         safe_name = filename.replace("\\", "_").replace("/", "_")
         baseline_filename = f"{file_hash}_{safe_name}"
         baseline_path = os.path.join(baseline_dir, baseline_filename)
+
+        if is_pdf_file(filepath):
+            original_dir = os.path.join(baseline_dir, "originals")
+            os.makedirs(original_dir, exist_ok=True)
+            original_baseline_path = os.path.join(original_dir, baseline_filename)
+            shutil.copy2(filepath, original_baseline_path)
+            self._create_pdf_label_copy(original_baseline_path, baseline_path)
+            return original_baseline_path, baseline_path
+
         shutil.copy2(filepath, baseline_path)
-        return baseline_path
+        return baseline_path, baseline_path
 
     def _recover_missing_baseline_if_possible(self, filepath, file_hash, db_match):
         """Recover missing baseline file if uploaded file is an exact DB match."""
@@ -68,17 +104,21 @@ class ForensicOrchestrator:
             return
 
         existing_baseline = self._resolve_baseline_path(db_match.get("baseline_path"))
-        if existing_baseline and os.path.exists(existing_baseline):
+        existing_original = self._resolve_baseline_path(
+            db_match.get("original_baseline_path") or db_match.get("source_baseline_path")
+        )
+        if existing_baseline and os.path.exists(existing_baseline) and existing_original and os.path.exists(existing_original):
             return
 
         try:
-            baseline_path = self._store_baseline_copy(filepath, file_hash)
+            original_baseline_path, baseline_path = self._store_baseline_copy(filepath, file_hash)
             hashes = self._build_hash_profile(filepath, sha256_hash=file_hash)
             self.hash_calc.save_hash_to_db(
                 file_hash,
                 db_match.get("filename", get_filename(filepath)),
                 db_match.get("description", "Recovered baseline"),
                 baseline_path=baseline_path,
+                original_baseline_path=original_baseline_path,
                 hashes=hashes,
             )
         except Exception as e:
@@ -105,18 +145,21 @@ class ForensicOrchestrator:
             if not baseline_name.endswith(".pdf"):
                 continue
 
-            baseline_path = self._resolve_baseline_path(entry.get("baseline_path"))
-            if not baseline_path or not os.path.exists(baseline_path):
+            baseline_original_path = self._resolve_baseline_path(
+                entry.get("original_baseline_path") or entry.get("source_baseline_path") or entry.get("baseline_path")
+            )
+            if not baseline_original_path or not os.path.exists(baseline_original_path):
                 continue
 
-            baseline_profile = self.hash_seg.extract_pdf_content_hashes(baseline_path)
+            baseline_profile = self.hash_seg.extract_pdf_content_hashes(baseline_original_path)
             comparison = self.hash_seg.compare_pdf_content_hashes(baseline_profile, candidate_profile)
             if comparison.get("error"):
                 continue
 
             comparison["baseline_filename"] = entry.get("filename")
             comparison["baseline_description"] = entry.get("description")
-            comparison["baseline_path"] = baseline_path
+            comparison["baseline_path"] = self._resolve_baseline_path(entry.get("baseline_path")) or baseline_original_path
+            comparison["baseline_original_path"] = baseline_original_path
 
             if best_result is None:
                 best_result = comparison
@@ -303,7 +346,7 @@ class ForensicOrchestrator:
         filename = get_filename(filepath)
 
         try:
-            baseline_path = self._store_baseline_copy(filepath, file_hash)
+            original_baseline_path, baseline_path = self._store_baseline_copy(filepath, file_hash)
         except Exception as e:
             return {"success": False, "error": f"Failed to store baseline file: {e}"}
 
@@ -318,6 +361,7 @@ class ForensicOrchestrator:
             filename,
             description,
             baseline_path=baseline_path,
+            original_baseline_path=original_baseline_path,
             hashes=all_hashes,
         )
         
@@ -325,7 +369,8 @@ class ForensicOrchestrator:
             "success": success,
             "hash": file_hash,
             "filename": filename,
-            "baseline_path": baseline_path
+            "baseline_path": baseline_path,
+            "original_baseline_path": original_baseline_path,
         }
     
     def verify_baseline_password(self, password: str) -> bool:
