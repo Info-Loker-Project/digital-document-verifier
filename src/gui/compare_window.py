@@ -260,7 +260,7 @@ class CompareWindow(ctk.CTkToplevel):
                 report += "[PAGE INTEGRITY REPORT]\n"
                 for page_item in pdf_cmp.get("page_integrity", []):
                     report += (
-                        f"  • Page {page_item.get('page_no', '?')}: "
+                        f"  • Halaman {page_item.get('page_no', '?')}: "
                         f"{page_item.get('authenticity_percentage', 0.0):.2f}% authentic "
                         f"({page_item.get('manipulation_percentage', 0.0):.2f}% manipulated)\n"
                     )
@@ -270,7 +270,7 @@ class CompareWindow(ctk.CTkToplevel):
                     report += "\n[MANIPULATED SECTIONS]\n"
                     for idx, section in enumerate(manipulated_sections[:20], 1):
                         report += (
-                            f"  {idx}. Page {section.get('page_no', '?')} -> "
+                            f"  {idx}. Halaman {section.get('page_no', '?')} -> "
                             f"{section.get('label', 'Unknown Segment')} "
                             f"[{section.get('status', 'modified')}]\n"
                         )
@@ -279,12 +279,12 @@ class CompareWindow(ctk.CTkToplevel):
                             report += f"     Reason: {explanation}\n"
 
                     if len(manipulated_sections) > 20:
-                        report += f"  ... and {len(manipulated_sections) - 20} more manipulated sections\n"
+                        report += f"  ... dan {len(manipulated_sections) - 20} more manipulated sections\n"
                 else:
-                    report += "\n[NO CONTENT MANIPULATION DETECTED]\n"
+                    report += "\n[TIDAK DITEMUKAN KONTEN YANG DIMANIPULASI]\n"
 
                 # PDF currently does not render bbox-level overlay in this UI implementation.
-                self.viz_canvas.configure(text="[PDF visualization not available in this mode]", image=None)
+                self.viz_canvas.configure(text="[Visualisasi PDF tidak tersedia dalam mode ini]", image=None)
         
         # Image comparison results
         if result.get("image_comparison"):

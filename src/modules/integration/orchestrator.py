@@ -129,7 +129,7 @@ class ForensicOrchestrator:
         registered = self.hash_calc.get_all_registered_files()
         if not registered:
             return {
-                "error": "No baseline documents registered"
+                "error": "Tidak ada dokumen PDF baseline yang terdaftar"
             }
 
         candidate_profile = self.hash_seg.extract_pdf_content_hashes(filepath)
@@ -170,7 +170,7 @@ class ForensicOrchestrator:
 
         if best_result is None:
             return {
-                "error": "No valid PDF baseline file found in database"
+                "error": "Tidak ditemukan berkas PDF baseline yang valid untuk dibandingkan"
             }
 
         return best_result
@@ -341,19 +341,19 @@ class ForensicOrchestrator:
         # Calculate hash
         file_hash = calculate_sha256(filepath)
         if not file_hash:
-            return {"success": False, "error": "Failed to calculate hash"}
+            return {"success": False, "error": "Gagal menghitung hash"}
         
         filename = get_filename(filepath)
 
         try:
             original_baseline_path, baseline_path = self._store_baseline_copy(filepath, file_hash)
         except Exception as e:
-            return {"success": False, "error": f"Failed to store baseline file: {e}"}
+            return {"success": False, "error": f"Gagal menyimpan berkas baseline: {e}"}
 
         try:
             all_hashes = self._build_hash_profile(filepath, sha256_hash=file_hash)
         except Exception as e:
-            return {"success": False, "error": f"Failed to read file for hash profile: {e}"}
+            return {"success": False, "error": f"Gagal membaca file untuk profil hash: {e}"}
 
         # Save to database
         success = self.hash_calc.save_hash_to_db(
