@@ -1576,9 +1576,9 @@ class MainWindow:
         results = self.last_verification_results or {}
         content_analysis = results.get("content_analysis") or {}
         baseline_path = (
-            content_analysis.get("baseline_original_path")
+            content_analysis.get("baseline_path")
+            or content_analysis.get("baseline_original_path")
             or content_analysis.get("original_baseline_path")
-            or content_analysis.get("baseline_path")
         )
 
         baseline_segment = {
