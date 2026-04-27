@@ -1,4 +1,5 @@
 """Main window layout and components."""
+import textwrap
 import customtkinter as ctk
 from tkinter import filedialog
 from PIL import Image, ImageDraw, ImageFont
@@ -1367,8 +1368,14 @@ class MainWindow:
         # )
         # self.doc_analysis_segment_next_btn.grid(row=0, column=2, padx=(6, 0))
 
-        compare_frame = ctk.CTkFrame(detail_frame, fg_color="transparent")
-        compare_frame.grid(row=2, column=0, sticky="nsew", padx=10, pady=(0, 6))
+        preview_content_frame = ctk.CTkFrame(detail_frame, fg_color="transparent")
+        preview_content_frame.grid(row=2, column=0, sticky="nsew", padx=10, pady=(0, 10))
+        preview_content_frame.grid_columnconfigure(0, weight=65)
+        preview_content_frame.grid_columnconfigure(1, weight=35)
+        preview_content_frame.grid_rowconfigure(0, weight=1)
+
+        compare_frame = ctk.CTkFrame(preview_content_frame, fg_color="transparent")
+        compare_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
         compare_frame.grid_columnconfigure(0, weight=1)
         compare_frame.grid_columnconfigure(1, weight=1)
         compare_frame.grid_rowconfigure(1, weight=1)
@@ -1409,16 +1416,40 @@ class MainWindow:
         )
         self.doc_analysis_segment_manipulated_image_label.grid(row=1, column=1, sticky="nsew", padx=(6, 0))
 
-        self.doc_analysis_segment_info_label = ctk.CTkLabel(
-            detail_frame,
-            text="",
-            font=("Consolas", 10),
-            justify="left",
-            anchor="w",
-            text_color=TACTICAL_COLORS["text_secondary"],
-            wraplength=360,
+        info_panel = self._create_tactical_card(
+            preview_content_frame,
+            fg_color=TACTICAL_COLORS["bg_surface"],
+            border_color=TACTICAL_COLORS["border_soft"],
         )
-        self.doc_analysis_segment_info_label.grid(row=3, column=0, sticky="ew", padx=10, pady=(0, 10))
+        info_panel.grid(row=0, column=1, sticky="nsew")
+        info_panel.grid_columnconfigure(0, weight=1)
+        info_panel.grid_rowconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            info_panel,
+            text="Keterangan Segmen",
+            font=("Arial Black", 11),
+            text_color=TACTICAL_COLORS["status_info"],
+        ).grid(row=0, column=0, sticky="w", padx=10, pady=(8, 4))
+
+        info_scroll = ctk.CTkScrollableFrame(
+            info_panel,
+            fg_color=TACTICAL_COLORS["bg_panel_overlay"],
+            corner_radius=8,
+        )
+        info_scroll.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 8))
+        info_scroll.grid_columnconfigure(0, weight=1)
+
+        self.doc_analysis_segment_info_label = ctk.CTkLabel(
+            info_scroll,
+            text="",
+            font=("Consolas", 12),
+            justify="left",
+            anchor="nw",
+            text_color=TACTICAL_COLORS["text_secondary"],
+            wraplength=220,
+        )
+        self.doc_analysis_segment_info_label.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
 
         self.doc_analysis_window.protocol("WM_DELETE_WINDOW", self.doc_analysis_window.withdraw)
         self.refresh_document_analysis_window()
@@ -1467,11 +1498,21 @@ class MainWindow:
         if self.doc_analysis_segment_info_label:
             if not self.doc_analysis_page_segments:
                 self.doc_analysis_segment_info_label.configure(
-                    text="Tidak ada segment termanipulasi untuk dipreview."
+                    text=(
+                        "Status:\n"
+                        "{Belum ada segmen termanipulasi untuk dipreview.}\n\n"
+                        "Petunjuk:\n"
+                        "{Silakan pilih halaman lain jika tersedia.}"
+                    )
                 )
             else:
                 self.doc_analysis_segment_info_label.configure(
-                    text="Pilih halaman termanipulasi untuk melihat highlight per-segmen."
+                    text=(
+                        "Status:\n"
+                        "Menunggu segmen dipilih.\n\n"
+                        "Petunjuk:\n"
+                        "Pilih halaman termanipulasi di panel kiri, lalu klik tombol 'Lihat Segmen'."
+                    )
                 )
 
     def open_page_segment_preview(self, page_no):
@@ -1650,20 +1691,40 @@ class MainWindow:
             label = segment.get("label", "Unknown Segment")
             explanation = segment.get("explanation", "Perubahan terdeteksi")
             highlight_note = "Highlight tidak ditemukan secara tepat." if rect_count == 0 else ""
+            label_wrapped = self._wrap_info_value(label)
+            status_wrapped = self._wrap_info_value(status)
+            highlighted_wrapped = self._wrap_info_value(rect_count)
+            explanation_wrapped = self._wrap_info_value(explanation)
             info = (
-                f"Label: {label}\n"
-                f"Status: {status}\n"
-                f"Bagian Tersorot: {rect_count}\n"
-                f"Keterangan: {explanation}"
+                "Label:\n"
+                f"{label_wrapped}\n\n"
+                "Status:\n"
+                f"{status_wrapped}\n\n"
+                "Bagian Tersorot:\n"
+                f"{highlighted_wrapped}\n\n"
+                "Keterangan:\n"
+                f"{explanation_wrapped}"
             )
             if highlight_note:
-                info += f"\nCatatan: {highlight_note}"
+                info += f"\n\nCatatan:\n{self._wrap_info_value(highlight_note)}"
             info_color = (
                 TACTICAL_COLORS["status_danger"]
                 if status in ("modified", "inserted", "dihapus atau diganti")
                 else TACTICAL_COLORS["text_secondary"]
             )
             self.doc_analysis_segment_info_label.configure(text=info, text_color=info_color)
+
+    def _wrap_info_value(self, value, width=28):
+        """Wrap long value text so it always fits inside the segment info panel."""
+        text = str(value).strip() if value is not None else ""
+        if not text:
+            return "-"
+        return textwrap.fill(
+            text,
+            width=width,
+            break_long_words=False,
+            break_on_hyphens=False,
+        )
 
     def display_image_ver(self, pil_image):
         ratio = pil_image.width / pil_image.height
