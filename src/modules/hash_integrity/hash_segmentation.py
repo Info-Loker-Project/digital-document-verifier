@@ -293,7 +293,7 @@ class HashSegmentation:
                 "page_no": page_idx,
                 "order_index": 0,
                 "segment_type": "page",
-                "label": f"Page {page_idx}",
+                "label": f"Halaman {page_idx}",
                 "original_text": page_text,
                 "canonical_text": canonical_page_text,
                 "content_hash": page_hash,
@@ -311,10 +311,10 @@ class HashSegmentation:
                 segment_type = HashSegmentation._classify_text_block(original_block)
                 type_counters[segment_type] += 1
                 label_prefix = {
-                    "paragraph": "Paragraph",
-                    "table": "Table",
-                    "text": "Text Block",
-                }.get(segment_type, "Text Block")
+                    "paragraph": "Paragraf",
+                    "table": "Tabel",
+                    "text": "Blok Teks",
+                }.get(segment_type, "Blok Teks")
                 label = f"{label_prefix} {type_counters[segment_type]}"
 
                 content_hash = hashlib.sha256(canonical_block.encode("utf-8")).hexdigest()
@@ -351,17 +351,17 @@ class HashSegmentation:
             old_piece = " ".join(tokens_a[i1:i2])[:80]
             new_piece = " ".join(tokens_b[j1:j2])[:80]
             if tag == "replace":
-                notes.append(f"replace '{old_piece}' -> '{new_piece}'")
+                notes.append(f"asli ({old_piece}) -> manipulasi ({new_piece})")
             elif tag == "delete":
-                notes.append(f"delete '{old_piece}'")
+                notes.append(f"dihapus ({old_piece})")
             elif tag == "insert":
-                notes.append(f"insert '{new_piece}'")
+                notes.append(f"ditambahkan ({new_piece})")
 
             if len(notes) >= max_items:
                 break
 
         if not notes:
-            return "hash changed after normalization"
+            return "nilai hash berubah setelah dinormalisasi, kemungkinan karena perubahan kecil yang tidak terlihat seperti spasi atau format"
         return "; ".join(notes)
 
     @staticmethod
@@ -524,12 +524,12 @@ class HashSegmentation:
                         "page_no": page_no,
                         "label": base_seg.get("label", "Unknown Segment"),
                         "segment_type": base_seg.get("segment_type", "text"),
-                        "status": "deleted_or_replaced",
+                        "status": "dihapus atau diganti",
                         "similarity": round(similarity * 100, 2),
                         "change_ratio": round(segment_change_ratio, 4),
                         "impact_percentage": round(segment_change_ratio * 100.0, 2),
                         "highlight_query": "",
-                        "explanation": "segment missing or heavily changed",
+                        "explanation": "segmen hilang atau berubah secara signifikan",
                     }
                     manipulated_sections.append(change_item)
                     detailed_changes.append(change_item)
@@ -597,7 +597,7 @@ class HashSegmentation:
                     "highlight_query": HashSegmentation._build_highlight_query(
                         cand_seg.get("original_text", "")
                     ),
-                    "explanation": "new segment inserted",
+                    "explanation": "segmen baru telah ditambahkan",
                 }
                 manipulated_sections.append(change_item)
                 detailed_changes.append(change_item)
@@ -620,14 +620,14 @@ class HashSegmentation:
                         weighted_changed_segments += segment_change_ratio
                         change_item = {
                             "page_no": page_no,
-                            "label": f"Page {page_no}",
+                            "label": f"Halaman {page_no}",
                             "segment_type": "page",
                             "status": "modified",
                             "similarity": 0.0,
                             "change_ratio": round(segment_change_ratio, 4),
                             "impact_percentage": round(segment_change_ratio * 100.0, 2),
                             "highlight_query": "",
-                            "explanation": "page-level hash mismatch",
+                            "explanation": "hash tingkat halaman tidak sesuai",
                         }
                         manipulated_sections.append(change_item)
                         detailed_changes.append(change_item)

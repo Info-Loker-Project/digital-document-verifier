@@ -1,4 +1,5 @@
 """Main window layout and components."""
+import textwrap
 import customtkinter as ctk
 from tkinter import filedialog
 from PIL import Image, ImageDraw, ImageFont
@@ -93,7 +94,7 @@ class MainWindow:
 
         ctk.CTkLabel(
             header_frame,
-            text="TACTICAL MODE | OFFLINE FORENSIC ANALYSIS CORE READY",
+            text="OFFLINE FORENSIC ANALYSIS CORE READY",
             font=TACTICAL_FONTS["subtitle"],
             text_color=TACTICAL_COLORS["text_header_dim"],
         ).pack(anchor="w", padx=18, pady=(0, 8))
@@ -124,8 +125,8 @@ class MainWindow:
         )
         self.tabview.pack(padx=14, pady=(0, 14), fill="both", expand=True)
         
-        self.tab_ver = self.tabview.add("VERIFIKASI DOKUMEN")
         self.tab_reg = self.tabview.add("REGISTRASI DOKUMEN")
+        self.tab_ver = self.tabview.add("VERIFIKASI DOKUMEN")
         # self.tab_manip = self.tabview.add("ANALISIS MANIPULASI")
 
         self.tab_ver.configure(fg_color="transparent")
@@ -266,7 +267,7 @@ class MainWindow:
         
         self.reg_password_entry = ctk.CTkEntry(
             entry_frame,
-            placeholder_text="Enter password...",
+            placeholder_text="Masukkan password...",
             show="●",
             height=45,
             font=("Arial", 14),
@@ -305,7 +306,7 @@ class MainWindow:
         # Verify button
         self.btn_reg_verify = ctk.CTkButton(
             auth_content,
-            text="VERIFY AND ACCESS",
+            text="VERIFIKASI DAN AKSES",
             height=50,
             width=280,
             font=("Arial Black", 14),
@@ -579,13 +580,13 @@ class MainWindow:
         )
         self.kpi_manipulation_value = self._create_ver_kpi_card(
             kpi_row,
-            "MANIPULATION",
+            "MANIPULASI",
             "N/A",
             TACTICAL_COLORS["status_warning"],
         )
         self.kpi_risk_value = self._create_ver_kpi_card(
             kpi_row,
-            "RISK FLAGS",
+            "TANDA RISIKO",
             "0",
             TACTICAL_COLORS["status_danger"],
         )
@@ -779,7 +780,7 @@ class MainWindow:
                 manip_pct = float(item.get("manipulation_percentage", 0.0))
                 verdict = "MANIPULATED" if manip_pct > 0 else "AUTHENTIC"
                 page_lines.append(
-                    f"Page {page_no}: {verdict} | Authenticity {auth_pct:.2f}% | Manipulation {manip_pct:.2f}%"
+                    f"Halaman {page_no}: {verdict} | Authenticity {auth_pct:.2f}% | Manipulation {manip_pct:.2f}%"
                 )
             self.txt_manipulated_page.insert("1.0", "\n".join(page_lines))
         elif page_sections:
@@ -787,20 +788,20 @@ class MainWindow:
                 "1.0",
                 "\n".join(
                     [
-                        f"Page {sec.get('page_no', '?')}: {sec.get('status', 'modified')} ({sec.get('explanation', 'page mismatch')})"
+                        f"Halaman {sec.get('page_no', '?')}: {sec.get('status', 'dimodifikasi')} ({sec.get('explanation', 'halaman tidak sesuai')})"
                         for sec in page_sections
                     ]
                 ),
             )
         else:
-            self.txt_manipulated_page.insert("1.0", "Tidak ditemukan manipulasi pada level halaman.")
+            self.txt_manipulated_page.insert("1.0", "Tidak ditemukan manipulasi pada tingkat halaman.")
 
         if interior_sections:
             interior_lines = []
             for sec in interior_sections:
                 interior_lines.append(
-                    f"Page {sec.get('page_no', '?')} | {sec.get('label', 'Unknown segment')} | "
-                    f"type={sec.get('segment_type', 'unknown')} | status={sec.get('status', 'modified')} | "
+                    f"Halaman {sec.get('page_no', '?')} | {sec.get('label', 'Unknown segment')} | "
+                    f"type={sec.get('segment_type', 'unknown')} | status={sec.get('status', 'dimodifikasi')} | "
                     f"{sec.get('explanation', 'Perubahan terdeteksi')}"
                 )
             self.txt_manipulated_interior.insert("1.0", "\n".join(interior_lines))
@@ -833,7 +834,7 @@ class MainWindow:
         """Handle save action for registration (already authenticated)."""
         desc = self.entry_reg_desc.get()
         if not desc:
-            self.show_message("warning", "MISSING INFORMATION",
+            self.show_message("warning", "INFORMASI TIDAK LENGKAP",
                             "Mohon isi deskripsi file terlebih dahulu.")
             return
         
@@ -841,10 +842,10 @@ class MainWindow:
         result = self.orchestrator.register_file(self.reg_file_path, desc)
         
         if not result["success"]:
-            self.show_message("error", "REGISTRATION FAILED", result.get("error", "Unknown error"))
+            self.show_message("error", "REGISTRATION FILE GAGAL", result.get("error", "Unknown error"))
             return
         
-        self.show_message("success", "BASELINE FILE REGISTERED",
+        self.show_message("success", "BASELINE FILE TELAH DIDAFTARKAN",
                         "File berhasil disimpan ke database lokal.")
         
         # Reset form
@@ -1001,7 +1002,7 @@ class MainWindow:
                 report += "[PAGE INTEGRITY]\n"
                 for item in page_items:
                     report += (
-                        f"- Page {item.get('page_no', '?')}: "
+                        f"- Halaman {item.get('page_no', '?')}: "
                         f"{item.get('authenticity_percentage', 0.0):.2f}% authentic "
                         f"({item.get('manipulation_percentage', 0.0):.2f}% manipulated)\n"
                     )
@@ -1012,7 +1013,7 @@ class MainWindow:
                 report += "[MANIPULATED SECTIONS]\n"
                 for idx, section in enumerate(sections[:10], 1):
                     report += (
-                        f"{idx}. Page {section.get('page_no', '?')} -> "
+                        f"{idx}. Halaman {section.get('page_no', '?')} -> "
                         f"{section.get('label', 'Unknown Segment')} "
                         f"[{section.get('status', 'modified')}]\n"
                     )
@@ -1154,7 +1155,7 @@ class MainWindow:
             status_color = TACTICAL_COLORS["status_warning"]
 
         info_text = (
-            f"Page {page_no} | {status}\n"
+            f"Halaman {page_no} | {status}\n"
             f"Authenticity: {auth_pct:.2f}% | Manipulation: {manip_pct:.2f}%"
         )
         ctk.CTkLabel(
@@ -1169,7 +1170,7 @@ class MainWindow:
         if status == "MANIPULATED" and page_segments:
             ctk.CTkButton(
                 card,
-                text="Lihat Segment",
+                text="Lihat Segmen",
                 width=100,
                 height=28,
                 fg_color=TACTICAL_COLORS["status_danger"],
@@ -1329,19 +1330,19 @@ class MainWindow:
         nav_frame.grid(row=1, column=0, sticky="ew", padx=10, pady=(0, 6))
         nav_frame.grid_columnconfigure(1, weight=1)
 
-        self.doc_analysis_segment_prev_btn = ctk.CTkButton(
-            nav_frame,
-            text="◀",
-            width=36,
-            height=28,
-            fg_color=TACTICAL_COLORS["bg_tab"],
-            hover_color=TACTICAL_COLORS["bg_tab_hover"],
-            border_width=1,
-            border_color=TACTICAL_COLORS["border_soft"],
-            state="disabled",
-            command=self.show_prev_segment,
-        )
-        self.doc_analysis_segment_prev_btn.grid(row=0, column=0, padx=(0, 6))
+        # self.doc_analysis_segment_prev_btn = ctk.CTkButton(
+        #     nav_frame,
+        #     text="◀",
+        #     width=36,
+        #     height=28,
+        #     fg_color=TACTICAL_COLORS["bg_tab"],
+        #     hover_color=TACTICAL_COLORS["bg_tab_hover"],
+        #     border_width=1,
+        #     border_color=TACTICAL_COLORS["border_soft"],
+        #     state="disabled",
+        #     command=self.show_prev_segment,
+        # )
+        # self.doc_analysis_segment_prev_btn.grid(row=0, column=0, padx=(0, 6))
 
         self.doc_analysis_segment_nav_label = ctk.CTkLabel(
             nav_frame,
@@ -1353,22 +1354,28 @@ class MainWindow:
         )
         self.doc_analysis_segment_nav_label.grid(row=0, column=1, sticky="ew")
 
-        self.doc_analysis_segment_next_btn = ctk.CTkButton(
-            nav_frame,
-            text="▶",
-            width=36,
-            height=28,
-            fg_color=TACTICAL_COLORS["bg_tab"],
-            hover_color=TACTICAL_COLORS["bg_tab_hover"],
-            border_width=1,
-            border_color=TACTICAL_COLORS["border_soft"],
-            state="disabled",
-            command=self.show_next_segment,
-        )
-        self.doc_analysis_segment_next_btn.grid(row=0, column=2, padx=(6, 0))
+        # self.doc_analysis_segment_next_btn = ctk.CTkButton(
+        #     nav_frame,
+        #     text="▶",
+        #     width=36,
+        #     height=28,
+        #     fg_color=TACTICAL_COLORS["bg_tab"],
+        #     hover_color=TACTICAL_COLORS["bg_tab_hover"],
+        #     border_width=1,
+        #     border_color=TACTICAL_COLORS["border_soft"],
+        #     state="disabled",
+        #     command=self.show_next_segment,
+        # )
+        # self.doc_analysis_segment_next_btn.grid(row=0, column=2, padx=(6, 0))
 
-        compare_frame = ctk.CTkFrame(detail_frame, fg_color="transparent")
-        compare_frame.grid(row=2, column=0, sticky="nsew", padx=10, pady=(0, 6))
+        preview_content_frame = ctk.CTkFrame(detail_frame, fg_color="transparent")
+        preview_content_frame.grid(row=2, column=0, sticky="nsew", padx=10, pady=(0, 10))
+        preview_content_frame.grid_columnconfigure(0, weight=65)
+        preview_content_frame.grid_columnconfigure(1, weight=35)
+        preview_content_frame.grid_rowconfigure(0, weight=1)
+
+        compare_frame = ctk.CTkFrame(preview_content_frame, fg_color="transparent")
+        compare_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
         compare_frame.grid_columnconfigure(0, weight=1)
         compare_frame.grid_columnconfigure(1, weight=1)
         compare_frame.grid_rowconfigure(1, weight=1)
@@ -1389,7 +1396,7 @@ class MainWindow:
 
         self.doc_analysis_segment_baseline_image_label = ctk.CTkLabel(
             compare_frame,
-            text="Klik 'Lihat Segment'\nuntuk menampilkan perbandingan.",
+            text="Klik 'Lihat Segmen'\nuntuk menampilkan perbandingan.",
             fg_color=TACTICAL_COLORS["bg_panel_overlay"],
             text_color=TACTICAL_COLORS["text_secondary"],
             corner_radius=8,
@@ -1400,7 +1407,7 @@ class MainWindow:
 
         self.doc_analysis_segment_manipulated_image_label = ctk.CTkLabel(
             compare_frame,
-            text="Klik 'Lihat Segment'\nuntuk menampilkan perbandingan.",
+            text="Klik 'Lihat Segmen'\nuntuk menampilkan perbandingan.",
             fg_color=TACTICAL_COLORS["bg_panel_overlay"],
             text_color=TACTICAL_COLORS["text_secondary"],
             corner_radius=8,
@@ -1409,16 +1416,40 @@ class MainWindow:
         )
         self.doc_analysis_segment_manipulated_image_label.grid(row=1, column=1, sticky="nsew", padx=(6, 0))
 
-        self.doc_analysis_segment_info_label = ctk.CTkLabel(
-            detail_frame,
-            text="",
-            font=("Consolas", 10),
-            justify="left",
-            anchor="w",
-            text_color=TACTICAL_COLORS["text_secondary"],
-            wraplength=360,
+        info_panel = self._create_tactical_card(
+            preview_content_frame,
+            fg_color=TACTICAL_COLORS["bg_surface"],
+            border_color=TACTICAL_COLORS["border_soft"],
         )
-        self.doc_analysis_segment_info_label.grid(row=3, column=0, sticky="ew", padx=10, pady=(0, 10))
+        info_panel.grid(row=0, column=1, sticky="nsew")
+        info_panel.grid_columnconfigure(0, weight=1)
+        info_panel.grid_rowconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            info_panel,
+            text="Keterangan Segmen",
+            font=("Arial Black", 11),
+            text_color=TACTICAL_COLORS["status_info"],
+        ).grid(row=0, column=0, sticky="w", padx=10, pady=(8, 4))
+
+        info_scroll = ctk.CTkScrollableFrame(
+            info_panel,
+            fg_color=TACTICAL_COLORS["bg_panel_overlay"],
+            corner_radius=8,
+        )
+        info_scroll.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 8))
+        info_scroll.grid_columnconfigure(0, weight=1)
+
+        self.doc_analysis_segment_info_label = ctk.CTkLabel(
+            info_scroll,
+            text="",
+            font=("Consolas", 12),
+            justify="left",
+            anchor="nw",
+            text_color=TACTICAL_COLORS["text_secondary"],
+            wraplength=220,
+        )
+        self.doc_analysis_segment_info_label.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
 
         self.doc_analysis_window.protocol("WM_DELETE_WINDOW", self.doc_analysis_window.withdraw)
         self.refresh_document_analysis_window()
@@ -1467,18 +1498,28 @@ class MainWindow:
         if self.doc_analysis_segment_info_label:
             if not self.doc_analysis_page_segments:
                 self.doc_analysis_segment_info_label.configure(
-                    text="Tidak ada segment termanipulasi untuk dipreview."
+                    text=(
+                        "Status:\n"
+                        "{Belum ada segmen termanipulasi untuk dipreview.}\n\n"
+                        "Petunjuk:\n"
+                        "{Silakan pilih halaman lain jika tersedia.}"
+                    )
                 )
             else:
                 self.doc_analysis_segment_info_label.configure(
-                    text="Pilih halaman termanipulasi untuk melihat highlight per-segmen."
+                    text=(
+                        "Status:\n"
+                        "Menunggu segmen dipilih.\n\n"
+                        "Petunjuk:\n"
+                        "Pilih halaman termanipulasi di panel kiri, lalu klik tombol 'Lihat Segmen'."
+                    )
                 )
 
     def open_page_segment_preview(self, page_no):
         """Open per-segment highlight preview for selected manipulated page."""
         segments = self.doc_analysis_page_segments.get(page_no, [])
         if not segments:
-            self.show_message("warning", "SEGMENT TIDAK DITEMUKAN", f"Tidak ada segment termanipulasi di Page {page_no}.")
+            self.show_message("warning", "SEGMEN TIDAK DITEMUKAN", f"Tidak ada segmen termanipulasi di Halaman {page_no}.")
             return
 
         self.doc_analysis_current_page = page_no
@@ -1576,9 +1617,9 @@ class MainWindow:
         results = self.last_verification_results or {}
         content_analysis = results.get("content_analysis") or {}
         baseline_path = (
-            content_analysis.get("baseline_original_path")
+            content_analysis.get("baseline_path")
+            or content_analysis.get("baseline_original_path")
             or content_analysis.get("original_baseline_path")
-            or content_analysis.get("baseline_path")
         )
 
         baseline_segment = {
@@ -1633,7 +1674,7 @@ class MainWindow:
 
         if self.doc_analysis_segment_nav_label:
             self.doc_analysis_segment_nav_label.configure(
-                text=f"Page {page_no} | Segment {idx + 1}/{len(segments)}"
+                text=f"Halaman {page_no} | Segmen {idx + 1}/{len(segments)}"
             )
 
         if self.doc_analysis_segment_prev_btn:
@@ -1649,21 +1690,41 @@ class MainWindow:
             status = segment.get("status", "modified")
             label = segment.get("label", "Unknown Segment")
             explanation = segment.get("explanation", "Perubahan terdeteksi")
-            highlight_note = "Highlight tidak ditemukan secara exact." if rect_count == 0 else ""
+            highlight_note = "Highlight tidak ditemukan secara tepat." if rect_count == 0 else ""
+            label_wrapped = self._wrap_info_value(label)
+            status_wrapped = self._wrap_info_value(status)
+            highlighted_wrapped = self._wrap_info_value(rect_count)
+            explanation_wrapped = self._wrap_info_value(explanation)
             info = (
-                f"Label: {label}\n"
-                f"Status: {status}\n"
-                f"Hit Highlight: {rect_count}\n"
-                f"Keterangan: {explanation}"
+                "Label:\n"
+                f"{label_wrapped}\n\n"
+                "Status:\n"
+                f"{status_wrapped}\n\n"
+                "Bagian Tersorot:\n"
+                f"{highlighted_wrapped}\n\n"
+                "Keterangan:\n"
+                f"{explanation_wrapped}"
             )
             if highlight_note:
-                info += f"\nCatatan: {highlight_note}"
+                info += f"\n\nCatatan:\n{self._wrap_info_value(highlight_note)}"
             info_color = (
                 TACTICAL_COLORS["status_danger"]
-                if status in ("modified", "inserted", "deleted_or_replaced")
+                if status in ("modified", "inserted", "dihapus atau diganti")
                 else TACTICAL_COLORS["text_secondary"]
             )
             self.doc_analysis_segment_info_label.configure(text=info, text_color=info_color)
+
+    def _wrap_info_value(self, value, width=28):
+        """Wrap long value text so it always fits inside the segment info panel."""
+        text = str(value).strip() if value is not None else ""
+        if not text:
+            return "-"
+        return textwrap.fill(
+            text,
+            width=width,
+            break_long_words=False,
+            break_on_hyphens=False,
+        )
 
     def display_image_ver(self, pil_image):
         ratio = pil_image.width / pil_image.height
@@ -1757,7 +1818,7 @@ class MainWindow:
 
         ctk.CTkButton(
             body,
-            text="ACKNOWLEDGE",
+            text="DIMENGERTI",
             width=180,
             height=38,
             corner_radius=10,

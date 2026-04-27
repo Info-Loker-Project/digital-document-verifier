@@ -66,7 +66,7 @@ src/
 - Computes weighted manipulation percentage - tables have highest weight (1.5x)
 
 ### Baseline Registration
-- Registered files stored in `baseline_files/{hash}_{original_filename}`
+- Registered files stored in `baseline_files/{original_filename}`
 - Database `database_hash.json` stores: `{files: {sha256: {filename, description, baseline_path, hashes, registered_at}}}`
 - Default baseline password: `military123` (stored as SHA-256 in database)
 
