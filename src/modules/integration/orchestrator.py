@@ -84,7 +84,7 @@ class ForensicOrchestrator:
 
         filename = get_filename(filepath)
         safe_name = filename.replace("\\", "_").replace("/", "_")
-        baseline_filename = f"{file_hash}_{safe_name}"
+        baseline_filename = f"{safe_name}"
         baseline_path = os.path.join(baseline_dir, baseline_filename)
 
         if is_pdf_file(filepath):
