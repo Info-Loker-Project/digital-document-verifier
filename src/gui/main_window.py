@@ -124,8 +124,8 @@ class MainWindow:
         )
         self.tabview.pack(padx=14, pady=(0, 14), fill="both", expand=True)
         
-        self.tab_ver = self.tabview.add("VERIFIKASI DOKUMEN")
         self.tab_reg = self.tabview.add("REGISTRASI DOKUMEN")
+        self.tab_ver = self.tabview.add("VERIFIKASI DOKUMEN")
         # self.tab_manip = self.tabview.add("ANALISIS MANIPULASI")
 
         self.tab_ver.configure(fg_color="transparent")
