@@ -1011,14 +1011,22 @@ class MainWindow:
             sections = content_analysis.get("manipulated_sections", [])
             if sections:
                 report += "[MANIPULATED SECTIONS]\n"
-                for idx, section in enumerate(sections[:10], 1):
+                for idx, section in enumerate(sections, 1):
                     report += (
                         f"{idx}. Halaman {section.get('page_no', '?')} -> "
                         f"{section.get('label', 'Unknown Segment')} "
                         f"[{section.get('status', 'modified')}]\n"
+                        f"   Keterangan: {section.get('explanation', 'N/A')}\n"
                     )
-                if len(sections) > 10:
-                    report += f"... dan {len(sections) - 10} section lainnya\n"
+                    
+                    text_before = (section.get('text_before') or "").strip()
+                    text_after = (section.get('text_after') or "").strip()
+
+                    if text_before or text_after:
+                        report += f"   - Asli      : {text_before if text_before else '(Tidak ada teks)'}\n"
+                        report += f"   - Manipulasi: {text_after if text_after else '(Tidak ada teks)'}\n"
+                    
+                    report += "\n"
                 report += "\n"
         elif content_analysis and content_analysis.get("error"):
             report += "[PDF CONTENT-BASED INTEGRITY]\n"

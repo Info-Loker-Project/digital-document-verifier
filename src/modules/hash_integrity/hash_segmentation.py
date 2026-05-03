@@ -530,6 +530,8 @@ class HashSegmentation:
                         "impact_percentage": round(segment_change_ratio * 100.0, 2),
                         "highlight_query": "",
                         "explanation": "segmen hilang atau berubah secara signifikan",
+                        "text_before": base_seg.get("original_text", ""),
+                        "text_after": "",
                     }
                     manipulated_sections.append(change_item)
                     detailed_changes.append(change_item)
@@ -567,6 +569,8 @@ class HashSegmentation:
                             cand_seg.get("original_text", "")
                         ),
                         "explanation": diff_summary,
+                        "text_before": base_seg.get("original_text", ""),
+                        "text_after": cand_seg.get("original_text", ""),
                     }
                     manipulated_sections.append(change_item)
                     detailed_changes.append(change_item)
@@ -598,6 +602,8 @@ class HashSegmentation:
                         cand_seg.get("original_text", "")
                     ),
                     "explanation": "segmen baru telah ditambahkan",
+                    "text_before": "",
+                    "text_after": cand_seg.get("original_text", ""),
                 }
                 manipulated_sections.append(change_item)
                 detailed_changes.append(change_item)
