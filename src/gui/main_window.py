@@ -990,44 +990,40 @@ class MainWindow:
         report = f"SHA-256: {results['hash']}\n\n"
 
         if content_analysis and not content_analysis.get("error"):
-            report += "[PDF CONTENT-BASED INTEGRITY]\n"
+            report += "[INTEGRITAS KONTEN PDF]\n"
             report += f"Baseline: {content_analysis.get('baseline_filename', 'Unknown')}\n"
-            report += f"Authenticity Score: {content_analysis.get('authenticity_percentage', 0.0):.2f}%\n"
-            report += f"Manipulation Score: {content_analysis.get('manipulation_percentage', 0.0):.2f}%\n"
-            report += f"Total Segments: {content_analysis.get('total_segments', 0)}\n"
-            report += f"Modified Segments: {content_analysis.get('modified_segments', 0)}\n\n"
-
+            report += f"Skor Keaslian: {content_analysis.get('authenticity_percentage', 0.0):.2f}%\n"
+            
+            manip_doc_pct = float(content_analysis.get('manipulation_percentage', 0.0))
+            report += f"Skor Manipulasi: {manip_doc_pct:.2f}%\n"
+            
+            if manip_doc_pct == 0:
+                category = "Aman / Tidak Terdeteksi"
+            elif manip_doc_pct <= 30:
+                category = "Rendah"
+            elif manip_doc_pct <= 60:
+                category = "Sedang"
+            else:
+                category = "Tinggi"
+            
+            report += f"Kategori Manipulasi: {category}\n"
+            
             page_items = content_analysis.get("page_integrity", [])
+            total_pages = len(page_items)
+            modified_pages = len([p for p in page_items if float(p.get("manipulation_percentage", 0.0)) > 0])
+            
+            report += f"Total Halaman: {total_pages}\n"
+            report += f"Halaman Dimodifikasi: {modified_pages}\n\n"
+
             if page_items:
-                report += "[PAGE INTEGRITY]\n"
+                report += "[STATUS PER HALAMAN]\n"
                 for item in page_items:
-                    report += (
-                        f"- Halaman {item.get('page_no', '?')}: "
-                        f"{item.get('authenticity_percentage', 0.0):.2f}% authentic "
-                        f"({item.get('manipulation_percentage', 0.0):.2f}% manipulated)\n"
-                    )
+                    manip_pct = float(item.get("manipulation_percentage", 0.0))
+                    status = "TERMANIPULASI" if manip_pct > 0 else "ASLI"
+                    report += f"- Halaman {item.get('page_no', '?')}: {status}\n"
                 report += "\n"
-
-            sections = content_analysis.get("manipulated_sections", [])
-            if sections:
-                report += "[MANIPULATED SECTIONS]\n"
-                for idx, section in enumerate(sections, 1):
-                    report += (
-                        f"{idx}. Halaman {section.get('page_no', '?')} -> "
-                        f"{section.get('label', 'Unknown Segment')} "
-                        f"[{section.get('status', 'modified')}]\n"
-                        f"   Keterangan: {section.get('explanation', 'N/A')}\n"
-                    )
-                    
-                    text_before = (section.get('text_before') or "").strip()
-                    text_after = (section.get('text_after') or "").strip()
-
-                    if text_before or text_after:
-                        report += f"   - Asli      : {text_before if text_before else '(Tidak ada teks)'}\n"
-                        report += f"   - Manipulasi: {text_after if text_after else '(Tidak ada teks)'}\n"
-                    
-                    report += "\n"
-                report += "\n"
+            
+            report += "INFO: Detail segmen termanipulasi dapat dilihat pada tombol 'Analisis Dokumen'.\n\n"
         elif content_analysis and content_analysis.get("error"):
             report += "[PDF CONTENT-BASED INTEGRITY]\n"
             report += f"Error: {content_analysis.get('error')}\n"
@@ -1152,6 +1148,8 @@ class MainWindow:
         img_label.pack(padx=8, pady=(8, 6))
 
         status = page_state.get("status", "UNKNOWN")
+        display_status = "TERMANIPULASI" if status == "MANIPULATED" else "ASLI" if status == "AUTHENTIC" else "UNKNOWN"
+        
         manip_pct = float(page_state.get("manipulation_percentage", 0.0))
         auth_pct = float(page_state.get("authenticity_percentage", 0.0))
         status_color = (
@@ -1163,8 +1161,8 @@ class MainWindow:
             status_color = TACTICAL_COLORS["status_warning"]
 
         info_text = (
-            f"Halaman {page_no} | {status}\n"
-            f"Authenticity: {auth_pct:.2f}% | Manipulation: {manip_pct:.2f}%"
+            f"Halaman {page_no} | {display_status}\n"
+            f"Keaslian: {auth_pct:.2f}% | Manipulasi: {manip_pct:.2f}%"
         )
         ctk.CTkLabel(
             card,
@@ -1254,13 +1252,16 @@ class MainWindow:
         if self.doc_analysis_window and self.doc_analysis_window.winfo_exists():
             self.doc_analysis_window.deiconify()
             self.doc_analysis_window.lift()
+            self.doc_analysis_window.focus_force()
             self.refresh_document_analysis_window()
             return
 
         self.doc_analysis_window = ctk.CTkToplevel(self.app)
         self.doc_analysis_window.title("Analisis Dokumen PDF")
         self.doc_analysis_window.geometry("1080x760")
-        self.doc_analysis_window.transient(self.app)
+        self.doc_analysis_window.minsize(800, 600)
+        self.doc_analysis_window.resizable(True, True)
+        self.doc_analysis_window.attributes("-topmost", True)
         self.doc_analysis_window.configure(fg_color=TACTICAL_COLORS["bg_root"])
 
         root = self._create_tactical_card(
@@ -1338,19 +1339,19 @@ class MainWindow:
         nav_frame.grid(row=1, column=0, sticky="ew", padx=10, pady=(0, 6))
         nav_frame.grid_columnconfigure(1, weight=1)
 
-        # self.doc_analysis_segment_prev_btn = ctk.CTkButton(
-        #     nav_frame,
-        #     text="◀",
-        #     width=36,
-        #     height=28,
-        #     fg_color=TACTICAL_COLORS["bg_tab"],
-        #     hover_color=TACTICAL_COLORS["bg_tab_hover"],
-        #     border_width=1,
-        #     border_color=TACTICAL_COLORS["border_soft"],
-        #     state="disabled",
-        #     command=self.show_prev_segment,
-        # )
-        # self.doc_analysis_segment_prev_btn.grid(row=0, column=0, padx=(0, 6))
+        self.doc_analysis_segment_prev_btn = ctk.CTkButton(
+            nav_frame,
+            text="◀",
+            width=36,
+            height=28,
+            fg_color=TACTICAL_COLORS["bg_tab"],
+            hover_color=TACTICAL_COLORS["bg_tab_hover"],
+            border_width=1,
+            border_color=TACTICAL_COLORS["border_soft"],
+            state="disabled",
+            command=self.show_prev_segment,
+        )
+        self.doc_analysis_segment_prev_btn.grid(row=0, column=0, padx=(0, 6))
 
         self.doc_analysis_segment_nav_label = ctk.CTkLabel(
             nav_frame,
@@ -1440,24 +1441,29 @@ class MainWindow:
             text_color=TACTICAL_COLORS["status_info"],
         ).grid(row=0, column=0, sticky="w", padx=10, pady=(8, 4))
 
-        info_scroll = ctk.CTkScrollableFrame(
-            info_panel,
-            fg_color=TACTICAL_COLORS["bg_panel_overlay"],
-            corner_radius=8,
-        )
-        info_scroll.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 8))
-        info_scroll.grid_columnconfigure(0, weight=1)
+        info_container = ctk.CTkFrame(info_panel, fg_color="transparent")
+        info_container.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 8))
+        info_container.grid_columnconfigure(0, weight=1)
+        info_container.grid_rowconfigure(0, weight=1)
 
-        self.doc_analysis_segment_info_label = ctk.CTkLabel(
-            info_scroll,
-            text="",
+        self.doc_analysis_segment_info_text = ctk.CTkTextbox(
+            info_container,
             font=("Consolas", 12),
-            justify="left",
-            anchor="nw",
+            fg_color=TACTICAL_COLORS["bg_panel_overlay"],
             text_color=TACTICAL_COLORS["text_secondary"],
-            wraplength=220,
+            corner_radius=8,
+            wrap="none"
         )
-        self.doc_analysis_segment_info_label.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
+        self.doc_analysis_segment_info_text.grid(row=0, column=0, sticky="nsew")
+
+        # Horizontal scrollbar for the info textbox
+        self.doc_analysis_info_h_scroll = ctk.CTkScrollbar(
+            info_container,
+            orientation="horizontal",
+            command=self.doc_analysis_segment_info_text.xview
+        )
+        self.doc_analysis_info_h_scroll.grid(row=1, column=0, sticky="ew", pady=(2, 0))
+        self.doc_analysis_segment_info_text.configure(xscrollcommand=self.doc_analysis_info_h_scroll.set)
 
         self.doc_analysis_window.protocol("WM_DELETE_WINDOW", self.doc_analysis_window.withdraw)
         self.refresh_document_analysis_window()
@@ -1473,13 +1479,15 @@ class MainWindow:
         baseline_name = content_analysis.get("baseline_filename", "Unknown")
         auth_pct = float(content_analysis.get("authenticity_percentage", 0.0))
         manip_pct = float(content_analysis.get("manipulation_percentage", 0.0))
-        total_segments = int(content_analysis.get("total_segments", 0))
-        modified_segments = int(content_analysis.get("modified_segments", 0))
+        
+        page_items = content_analysis.get("page_integrity", [])
+        total_pages = len(page_items)
+        modified_pages = len([p for p in page_items if float(p.get("manipulation_percentage", 0.0)) > 0])
 
         summary_text = (
             f"Baseline: {baseline_name} | "
-            f"Authenticity: {auth_pct:.2f}% | Manipulation: {manip_pct:.2f}% | "
-            f"Segments: {modified_segments}/{total_segments} modified"
+            f"Keaslian: {auth_pct:.2f}% | Manipulasi: {manip_pct:.2f}% | "
+            f"Halaman: {modified_pages}/{total_pages} dimodifikasi"
         )
 
         if self.doc_analysis_summary_label:
@@ -1503,10 +1511,13 @@ class MainWindow:
         if self.ver_file_path:
             self.display_pdf_page_preview(self.ver_file_path, content_analysis)
 
-        if self.doc_analysis_segment_info_label:
+        if hasattr(self, "doc_analysis_segment_info_text") and self.doc_analysis_segment_info_text:
+            self.doc_analysis_segment_info_text.configure(state="normal")
+            self.doc_analysis_segment_info_text.delete("1.0", "end")
             if not self.doc_analysis_page_segments:
-                self.doc_analysis_segment_info_label.configure(
-                    text=(
+                self.doc_analysis_segment_info_text.insert(
+                    "1.0",
+                    (
                         "Status:\n"
                         "{Belum ada segmen termanipulasi untuk dipreview.}\n\n"
                         "Petunjuk:\n"
@@ -1514,14 +1525,16 @@ class MainWindow:
                     )
                 )
             else:
-                self.doc_analysis_segment_info_label.configure(
-                    text=(
+                self.doc_analysis_segment_info_text.insert(
+                    "1.0",
+                    (
                         "Status:\n"
                         "Menunggu segmen dipilih.\n\n"
                         "Petunjuk:\n"
                         "Pilih halaman termanipulasi di panel kiri, lalu klik tombol 'Lihat Segmen'."
                     )
                 )
+            self.doc_analysis_segment_info_text.configure(state="disabled")
 
     def open_page_segment_preview(self, page_no):
         """Open per-segment highlight preview for selected manipulated page."""
@@ -1694,33 +1707,48 @@ class MainWindow:
                 state="normal" if idx < len(segments) - 1 else "disabled"
             )
 
-        if self.doc_analysis_segment_info_label:
+        if hasattr(self, "doc_analysis_segment_info_text") and self.doc_analysis_segment_info_text:
             status = segment.get("status", "modified")
             label = segment.get("label", "Unknown Segment")
             explanation = segment.get("explanation", "Perubahan terdeteksi")
+
+            text_before = (segment.get('text_before') or "").strip()
+            text_after = (segment.get('text_after') or "").strip()
+
             highlight_note = "Highlight tidak ditemukan secara tepat." if rect_count == 0 else ""
-            label_wrapped = self._wrap_info_value(label)
-            status_wrapped = self._wrap_info_value(status)
-            highlighted_wrapped = self._wrap_info_value(rect_count)
-            explanation_wrapped = self._wrap_info_value(explanation)
+
             info = (
                 "Label:\n"
-                f"{label_wrapped}\n\n"
+                f"{label}\n\n"
                 "Status:\n"
-                f"{status_wrapped}\n\n"
-                "Bagian Tersorot:\n"
-                f"{highlighted_wrapped}\n\n"
+                f"{status}\n\n"
+                "Area Terdeteksi:\n"
+                f"{rect_count}\n\n"
                 "Keterangan:\n"
-                f"{explanation_wrapped}"
+                f"{explanation}"
             )
+
+            if text_before:
+                info += f"\n\nTeks Asli:\n{text_before}"
+            if text_after:
+                info += f"\n\nTeks Manipulasi:\n{text_after}"
+
             if highlight_note:
-                info += f"\n\nCatatan:\n{self._wrap_info_value(highlight_note)}"
+                info += f"\n\nCatatan:\n{highlight_note}"
+
             info_color = (
                 TACTICAL_COLORS["status_danger"]
-                if status in ("modified", "inserted", "dihapus atau diganti")
+                if status in ("diubah", "dihapus")
                 else TACTICAL_COLORS["text_secondary"]
             )
-            self.doc_analysis_segment_info_label.configure(text=info, text_color=info_color)
+
+            self.doc_analysis_segment_info_text.configure(state="normal")
+            self.doc_analysis_segment_info_text.delete("1.0", "end")
+            self.doc_analysis_segment_info_text.insert("1.0", info)
+            self.doc_analysis_segment_info_text.configure(
+                state="disabled",
+                text_color=info_color
+            )
 
     def _wrap_info_value(self, value, width=28):
         """Wrap long value text so it always fits inside the segment info panel."""
@@ -1837,3 +1865,4 @@ class MainWindow:
         ).pack(anchor="e", pady=(4, 8))
 
         dialog.focus_force()
+

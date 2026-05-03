@@ -250,33 +250,50 @@ class CompareWindow(ctk.CTkToplevel):
                     text_color=score_color
                 )
 
-                report += "[PDF CONTENT HASH ANALYSIS]\n"
-                report += f"Total Segments: {total_segments}\n"
-                report += f"Modified Segments: {modified_segments}\n"
+                report += "[ANALISIS HASH KONTEN PDF]\n"
+                
+                page_integrity = pdf_cmp.get("page_integrity", [])
+                total_pages = len(page_integrity)
+                modified_pages = len([p for p in page_integrity if float(p.get("manipulation_percentage", 0.0)) > 0])
+                
+                report += f"Total Halaman: {total_pages}\n"
+                report += f"Halaman Dimodifikasi: {modified_pages}\n"
                 report += f"Weighted Modified Segments: {modified_segments_weighted:.2f}\n"
-                report += f"Authenticity Score: {authenticity:.2f}%\n"
-                report += f"Manipulation Score: {manipulation:.2f}%\n\n"
+                report += f"Skor Keaslian: {authenticity:.2f}%\n"
+                report += f"Skor Manipulasi: {manipulation:.2f}%\n"
+                
+                if manipulation == 0:
+                    category = "Aman / Tidak Terdeteksi"
+                elif manipulation <= 30:
+                    category = "Rendah"
+                elif manipulation <= 60:
+                    category = "Sedang"
+                else:
+                    category = "Tinggi"
+                report += f"Kategori Manipulasi: {category}\n\n"
 
-                report += "[PAGE INTEGRITY REPORT]\n"
+                report += "[LAPORAN INTEGRITAS HALAMAN]\n"
                 for page_item in pdf_cmp.get("page_integrity", []):
+                    manip_pct = float(page_item.get("manipulation_percentage", 0.0))
+                    status = "TERMANIPULASI" if manip_pct > 0 else "ASLI"
                     report += (
-                        f"  • Halaman {page_item.get('page_no', '?')}: "
-                        f"{page_item.get('authenticity_percentage', 0.0):.2f}% authentic "
-                        f"({page_item.get('manipulation_percentage', 0.0):.2f}% manipulated)\n"
+                        f"  • Halaman {page_item.get('page_no', '?')}: {status} | "
+                        f"Keaslian: {page_item.get('authenticity_percentage', 0.0):.2f}% | "
+                        f"Manipulasi: {page_item.get('manipulation_percentage', 0.0):.2f}%\n"
                     )
 
                 manipulated_sections = pdf_cmp.get("manipulated_sections", [])
                 if manipulated_sections:
-                    report += "\n[MANIPULATED SECTIONS]\n"
+                    report += "\n[BAGIAN TERMANIPULASI]\n"
                     for idx, section in enumerate(manipulated_sections[:20], 1):
                         report += (
                             f"  {idx}. Halaman {section.get('page_no', '?')} -> "
                             f"{section.get('label', 'Unknown Segment')} "
-                            f"[{section.get('status', 'modified')}]\n"
+                            f"[{section.get('status', 'diubah')}]\n"
                         )
                         explanation = section.get("explanation")
                         if explanation:
-                            report += f"     Reason: {explanation}\n"
+                            report += f"     Alasan: {explanation}\n"
 
                     if len(manipulated_sections) > 20:
                         report += f"  ... dan {len(manipulated_sections) - 20} more manipulated sections\n"

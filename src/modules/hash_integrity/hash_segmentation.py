@@ -524,12 +524,12 @@ class HashSegmentation:
                         "page_no": page_no,
                         "label": base_seg.get("label", "Unknown Segment"),
                         "segment_type": base_seg.get("segment_type", "text"),
-                        "status": "dihapus atau diganti",
+                        "status": "dihapus",
                         "similarity": round(similarity * 100, 2),
                         "change_ratio": round(segment_change_ratio, 4),
                         "impact_percentage": round(segment_change_ratio * 100.0, 2),
                         "highlight_query": "",
-                        "explanation": "segmen hilang atau berubah secara signifikan",
+                        "explanation": "segmen asli tidak ditemukan dalam dokumen (kemungkinan dihapus)",
                         "text_before": base_seg.get("original_text", ""),
                         "text_after": "",
                     }
@@ -558,7 +558,7 @@ class HashSegmentation:
                         "page_no": page_no,
                         "label": base_seg.get("label", "Unknown Segment"),
                         "segment_type": base_seg.get("segment_type", "text"),
-                        "status": "modified",
+                        "status": "diubah",
                         "similarity": round(similarity * 100, 2),
                         "change_ratio": round(segment_change_ratio, 4),
                         "impact_percentage": round(segment_change_ratio * 100.0, 2),
@@ -594,14 +594,14 @@ class HashSegmentation:
                     "page_no": page_no,
                     "label": cand_seg.get("label", "Unknown Segment"),
                     "segment_type": cand_seg.get("segment_type", "text"),
-                    "status": "inserted",
+                    "status": "diubah",
                     "similarity": 0.0,
                     "change_ratio": round(segment_change_ratio, 4),
                     "impact_percentage": round(segment_change_ratio * 100.0, 2),
                     "highlight_query": HashSegmentation._build_highlight_query(
                         cand_seg.get("original_text", "")
                     ),
-                    "explanation": "segmen baru telah ditambahkan",
+                    "explanation": "segmen baru ditambahkan (modifikasi dokumen)",
                     "text_before": "",
                     "text_after": cand_seg.get("original_text", ""),
                 }
@@ -624,19 +624,22 @@ class HashSegmentation:
                         changed_weight += 1.0 * segment_change_ratio
                         page_changed_weight += 1.0 * segment_change_ratio
                         weighted_changed_segments += segment_change_ratio
+                        
+                        # Determine if it's likely a deletion or modification
+                        status = "dihapus" if seg1 and not seg2 else "diubah"
+                        explanation = "halaman dihapus dari dokumen" if status == "dihapus" else "konten halaman diubah"
+                        
                         change_item = {
                             "page_no": page_no,
                             "label": f"Halaman {page_no}",
                             "segment_type": "page",
-                            "status": "modified",
+                            "status": status,
                             "similarity": 0.0,
                             "change_ratio": round(segment_change_ratio, 4),
                             "impact_percentage": round(segment_change_ratio * 100.0, 2),
                             "highlight_query": "",
-                            "explanation": "hash tingkat halaman tidak sesuai",
+                            "explanation": explanation,
                         }
-                        manipulated_sections.append(change_item)
-                        detailed_changes.append(change_item)
 
             page_manipulation = (page_changed_weight / page_total_weight * 100.0) if page_total_weight > 0 else 0.0
             page_integrity.append({
