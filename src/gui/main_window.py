@@ -1,5 +1,6 @@
 """Main window layout and components."""
 import textwrap
+import time
 import customtkinter as ctk
 from tkinter import filedialog
 from PIL import Image, ImageDraw, ImageFont
@@ -875,7 +876,11 @@ class MainWindow:
         self.app.update()
 
         # Analyze file
+        start_time = time.time()
         results = self.orchestrator.analyze_file(self.ver_file_path)
+        end_time = time.time()
+        duration = end_time - start_time
+        
         self.last_verification_results = results
         risk_count = len(results.get("risk_flags") or [])
 
@@ -987,7 +992,8 @@ class MainWindow:
         )
 
         # Generate report
-        report = f"SHA-256: {results['hash']}\n\n"
+        report = f"SHA-256: {results['hash']}\n"
+        report += f"Total Waktu Deteksi: {duration:.2f} detik\n\n"
 
         if content_analysis and not content_analysis.get("error"):
             report += "[INTEGRITAS KONTEN PDF]\n"
@@ -1019,8 +1025,17 @@ class MainWindow:
                 report += "[STATUS PER HALAMAN]\n"
                 for item in page_items:
                     manip_pct = float(item.get("manipulation_percentage", 0.0))
-                    status = "TERMANIPULASI" if manip_pct > 0 else "ASLI"
-                    report += f"- Halaman {item.get('page_no', '?')}: {status}\n"
+                    page_no = item.get("page_no", "?")
+                    status = "ASLI"
+                    
+                    # Count how many segments on this page are modified
+                    page_segments = [s for s in content_analysis.get("manipulated_sections", []) 
+                                   if s.get("page_no") == page_no]
+                    
+                    if manip_pct > 0:
+                        status = f"TERMANIPULASI ({len(page_segments)} bagian)"
+                    
+                    report += f"- Halaman {page_no}: {status}\n"
                 report += "\n"
             
             report += "INFO: Detail segmen termanipulasi dapat dilihat pada tombol 'Analisis Dokumen'.\n\n"
@@ -1039,7 +1054,11 @@ class MainWindow:
             report += "\n\n[FILENAME ANALYSIS]\n"
             report += "\n".join([f"ℹ️ {obs}" for obs in results["filename_analysis"]])
 
+        self.txt_ver_report.configure(state="normal")
+        self.txt_ver_report.delete("1.0", "end")
         self.txt_ver_report.insert("1.0", report)
+        self.app.update_idletasks()
+        
         self.update_manipulation_tab(content_analysis)
         self.refresh_document_analysis_window()
 
@@ -1708,43 +1727,31 @@ class MainWindow:
             )
 
         if hasattr(self, "doc_analysis_segment_info_text") and self.doc_analysis_segment_info_text:
-            status = segment.get("status", "modified")
-            label = segment.get("label", "Unknown Segment")
-            explanation = segment.get("explanation", "Perubahan terdeteksi")
-
-            text_before = (segment.get('text_before') or "").strip()
-            text_after = (segment.get('text_after') or "").strip()
-
-            highlight_note = "Highlight tidak ditemukan secara tepat." if rect_count == 0 else ""
-
-            info = (
-                "Label:\n"
-                f"{label}\n\n"
-                "Status:\n"
-                f"{status}\n\n"
-                "Area Terdeteksi:\n"
-                f"{rect_count}\n\n"
-                "Keterangan:\n"
-                f"{explanation}"
-            )
-
-            if text_before:
-                info += f"\n\nTeks Asli:\n{text_before}"
-            if text_after:
-                info += f"\n\nTeks Manipulasi:\n{text_after}"
-
-            if highlight_note:
-                info += f"\n\nCatatan:\n{highlight_note}"
-
-            info_color = (
-                TACTICAL_COLORS["status_danger"]
-                if status in ("diubah", "dihapus")
-                else TACTICAL_COLORS["text_secondary"]
-            )
 
             self.doc_analysis_segment_info_text.configure(state="normal")
             self.doc_analysis_segment_info_text.delete("1.0", "end")
-            self.doc_analysis_segment_info_text.insert("1.0", info)
+            
+            # Add a summary of ALL manipulated parts on this page
+            all_page_segments = segments
+            page_summary = "DAFTAR MANIPULASI HALAMAN INI:\n"
+            for i, s in enumerate(all_page_segments, 1):
+                marker = "▶ " if s == segment else "  "
+                s_status = s.get("status", "modified")
+                page_summary += f"{marker}{i}. {s.get('label')} [{s_status}]\n"
+                
+                t_before = (s.get('text_before') or "").strip()
+                t_after = (s.get('text_after') or "").strip()
+                
+                if t_before:
+                    page_summary += f"     Asli : {t_before}\n"
+                if t_after:
+                    page_summary += f"     Manip: {t_after}\n"
+                page_summary += "\n"
+            page_summary += "-" * 40 + "\n\n"
+            
+            full_info = page_summary
+            
+            self.doc_analysis_segment_info_text.insert("1.0", full_info)
             self.doc_analysis_segment_info_text.configure(
                 state="disabled",
                 text_color=info_color
@@ -1865,4 +1872,3 @@ class MainWindow:
         ).pack(anchor="e", pady=(4, 8))
 
         dialog.focus_force()
-

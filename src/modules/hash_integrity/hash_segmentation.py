@@ -218,30 +218,44 @@ class HashSegmentation:
 
     @staticmethod
     def _split_text_blocks(page_text):
-        """Split page text into robust content blocks/paragraphs."""
+        """Split page text into robust content blocks/paragraphs/sentences."""
         if not page_text:
             return []
 
         raw = page_text.replace("\r\n", "\n").replace("\r", "\n")
-        chunks = [c.strip() for c in re.split(r"\n\s*\n+", raw) if c.strip()]
+        
+        # 1. First split by double newline for paragraphs
+        para_chunks = [c.strip() for c in re.split(r"\n\s*\n+", raw) if c.strip()]
+        
+        all_chunks = []
+        for para in para_chunks:
+            # 2. Within each paragraph, try to split by sentences to get finer granularity
+            # This handles cases where multiple changes occur in one large paragraph
+            sentences = re.split(r'(?<=[.!?])\s+', para)
+            if len(sentences) > 1:
+                all_chunks.extend([s.strip() for s in sentences if s.strip()])
+            else:
+                all_chunks.append(para)
 
-        if len(chunks) <= 1:
+        # 3. If we still have very few chunks, try line-based splitting with a lower threshold
+        if len(all_chunks) <= 1:
             lines = [line.strip() for line in raw.split("\n") if line.strip()]
-            chunks = []
+            all_chunks = []
             current = []
             for line in lines:
                 current.append(line)
                 merged = " ".join(current)
-                if len(merged) >= 280 or re.search(r"[.!?:;]$", line):
-                    chunks.append(merged)
+                # Reduced threshold from 280 to 80 chars for much finer detection
+                if len(merged) >= 80 or re.search(r"[.!?:;]$", line):
+                    all_chunks.append(merged)
                     current = []
             if current:
-                chunks.append(" ".join(current))
+                all_chunks.append(" ".join(current))
 
         blocks = []
-        for block in chunks:
+        for block in all_chunks:
             canonical = HashSegmentation._normalize_text(block)
-            if len(canonical) < 10:
+            if len(canonical) < 5: # Reduced from 10 to 5 to catch smaller changes
                 continue
             blocks.append((block.strip(), canonical))
 
@@ -268,73 +282,146 @@ class HashSegmentation:
     @staticmethod
     def extract_pdf_content_hashes(filepath):
         """Extract page and text-block content hashes for PDF manipulation analysis."""
+        # Try fitz (PyMuPDF) first for much better granularity and structure detection
         try:
-            reader = PdfReader(filepath)
-        except Exception as e:
-            return {
-                "error": f"Error reading PDF: {e}",
-                "filepath": filepath,
-                "page_count": 0,
-                "segments": [],
-            }
-
-        segments = []
-
-        for page_idx, page in enumerate(reader.pages, start=1):
-            try:
-                page_text = page.extract_text() or ""
-            except Exception:
-                page_text = ""
-
-            canonical_page_text = HashSegmentation._normalize_text(page_text)
-            page_hash = hashlib.sha256(canonical_page_text.encode("utf-8")).hexdigest()
-            segments.append({
-                "segment_id": f"page-{page_idx}",
-                "page_no": page_idx,
-                "order_index": 0,
-                "segment_type": "page",
-                "label": f"Halaman {page_idx}",
-                "original_text": page_text,
-                "canonical_text": canonical_page_text,
-                "content_hash": page_hash,
-                "weight": HashSegmentation.PDF_SEGMENT_WEIGHTS["page"],
-            })
-
-            type_counters = {
-                "paragraph": 0,
-                "table": 0,
-                "text": 0,
-            }
-
-            blocks = HashSegmentation._split_text_blocks(page_text)
-            for block_idx, (original_block, canonical_block) in enumerate(blocks, start=1):
-                segment_type = HashSegmentation._classify_text_block(original_block)
-                type_counters[segment_type] += 1
-                label_prefix = {
-                    "paragraph": "Paragraf",
-                    "table": "Tabel",
-                    "text": "Blok Teks",
-                }.get(segment_type, "Blok Teks")
-                label = f"{label_prefix} {type_counters[segment_type]}"
-
-                content_hash = hashlib.sha256(canonical_block.encode("utf-8")).hexdigest()
+            import fitz
+            doc = fitz.open(filepath)
+            segments = []
+            
+            for page_idx, page in enumerate(doc, start=1):
+                try:
+                    page_text = page.get_text()
+                except Exception:
+                    page_text = ""
+                    
+                canonical_page_text = HashSegmentation._normalize_text(page_text)
+                page_hash = hashlib.sha256(canonical_page_text.encode("utf-8")).hexdigest()
+                
                 segments.append({
-                    "segment_id": f"p{page_idx}-{segment_type}-{type_counters[segment_type]}",
+                    "segment_id": f"page-{page_idx}",
                     "page_no": page_idx,
-                    "order_index": block_idx,
-                    "segment_type": segment_type,
-                    "label": label,
-                    "original_text": original_block,
-                    "canonical_text": canonical_block,
-                    "content_hash": content_hash,
-                    "weight": HashSegmentation.PDF_SEGMENT_WEIGHTS.get(segment_type, 1.0),
+                    "order_index": 0,
+                    "segment_type": "page",
+                    "label": f"Halaman {page_idx}",
+                    "original_text": page_text,
+                    "canonical_text": canonical_page_text,
+                    "content_hash": page_hash,
+                    "weight": HashSegmentation.PDF_SEGMENT_WEIGHTS["page"],
                 })
 
-        return {
-            "filepath": filepath,
-            "page_count": len(reader.pages),
-            "segments": segments,
-        }
+                type_counters = {"paragraph": 0, "table": 0, "text": 0}
+                
+                # Get blocks from fitz - this is much more robust than raw text extraction
+                fitz_blocks = page.get_text("blocks")
+                for b_idx, b in enumerate(fitz_blocks, start=1):
+                    # b = (x0, y0, x1, y1, "text", block_no, block_type)
+                    block_text = b[4]
+                    if not block_text or not block_text.strip():
+                        continue
+                    
+                    # Split block into lines to detect even finer changes (multiple per paragraph)
+                    lines = [line.strip() for line in block_text.split("\n") if line.strip()]
+                    
+                    for l_idx, line in enumerate(lines, start=1):
+                        canonical_line = HashSegmentation._normalize_text(line)
+                        if len(canonical_line) < 3:
+                            continue
+                            
+                        segment_type = HashSegmentation._classify_text_block(line)
+                        type_counters[segment_type] += 1
+                        
+                        label_prefix = {
+                            "paragraph": "Paragraf",
+                            "table": "Tabel",
+                            "text": "Blok Teks",
+                        }.get(segment_type, "Blok Teks")
+                        label = f"{label_prefix} {type_counters[segment_type]}"
+                        
+                        content_hash = hashlib.sha256(canonical_line.encode("utf-8")).hexdigest()
+                        segments.append({
+                            "segment_id": f"p{page_idx}-b{b_idx}-l{l_idx}",
+                            "page_no": page_idx,
+                            "order_index": b_idx * 100 + l_idx,
+                            "segment_type": segment_type,
+                            "label": label,
+                            "original_text": line,
+                            "canonical_text": canonical_line,
+                            "content_hash": content_hash,
+                            "weight": HashSegmentation.PDF_SEGMENT_WEIGHTS.get(segment_type, 1.0),
+                            "bbox": (b[0], b[1], b[2], b[3]) # Store bbox for highlighting
+                        })
+            
+            doc.close()
+            return {
+                "filepath": filepath,
+                "page_count": len(doc),
+                "segments": segments,
+            }
+        except Exception as e:
+            # Fallback to PdfReader if fitz is not available or fails
+            try:
+                reader = PdfReader(filepath)
+            except Exception as e:
+                return {
+                    "error": f"Error reading PDF: {e}",
+                    "filepath": filepath,
+                    "page_count": 0,
+                    "segments": [],
+                }
+
+            segments = []
+
+            for page_idx, page in enumerate(reader.pages, start=1):
+                try:
+                    page_text = page.extract_text() or ""
+                except Exception:
+                    page_text = ""
+
+                canonical_page_text = HashSegmentation._normalize_text(page_text)
+                page_hash = hashlib.sha256(canonical_page_text.encode("utf-8")).hexdigest()
+                segments.append({
+                    "segment_id": f"page-{page_idx}",
+                    "page_no": page_idx,
+                    "order_index": 0,
+                    "segment_type": "page",
+                    "label": f"Halaman {page_idx}",
+                    "original_text": page_text,
+                    "canonical_text": canonical_page_text,
+                    "content_hash": page_hash,
+                    "weight": HashSegmentation.PDF_SEGMENT_WEIGHTS["page"],
+                })
+
+                type_counters = {"paragraph": 0, "table": 0, "text": 0}
+
+                blocks = HashSegmentation._split_text_blocks(page_text)
+                for block_idx, (original_block, canonical_block) in enumerate(blocks, start=1):
+                    segment_type = HashSegmentation._classify_text_block(original_block)
+                    type_counters[segment_type] += 1
+                    label_prefix = {
+                        "paragraph": "Paragraf",
+                        "table": "Tabel",
+                        "text": "Blok Teks",
+                    }.get(segment_type, "Blok Teks")
+                    label = f"{label_prefix} {type_counters[segment_type]}"
+
+                    content_hash = hashlib.sha256(canonical_block.encode("utf-8")).hexdigest()
+                    segments.append({
+                        "segment_id": f"p{page_idx}-{segment_type}-{type_counters[segment_type]}",
+                        "page_no": page_idx,
+                        "order_index": block_idx,
+                        "segment_type": segment_type,
+                        "label": label,
+                        "original_text": original_block,
+                        "canonical_text": canonical_block,
+                        "content_hash": content_hash,
+                        "weight": HashSegmentation.PDF_SEGMENT_WEIGHTS.get(segment_type, 1.0),
+                    })
+
+            return {
+                "filepath": filepath,
+                "page_count": len(reader.pages),
+                "segments": segments,
+            }
 
     @staticmethod
     def _build_diff_summary(text_a, text_b, max_items=2):

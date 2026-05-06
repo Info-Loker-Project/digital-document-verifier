@@ -275,33 +275,21 @@ class CompareWindow(ctk.CTkToplevel):
                 report += "[LAPORAN INTEGRITAS HALAMAN]\n"
                 for page_item in pdf_cmp.get("page_integrity", []):
                     manip_pct = float(page_item.get("manipulation_percentage", 0.0))
-                    status = "TERMANIPULASI" if manip_pct > 0 else "ASLI"
+                    page_no = page_item.get('page_no', '?')
+                    status = "ASLI"
+                    
+                    # Count how many segments on this page are modified
+                    page_segments = [s for s in pdf_cmp.get("manipulated_sections", []) 
+                                   if s.get("page_no") == page_no]
+                    
+                    if manip_pct > 0:
+                        status = f"TERMANIPULASI ({len(page_segments)} bagian)"
+                        
                     report += (
-                        f"  • Halaman {page_item.get('page_no', '?')}: {status} | "
+                        f"  • Halaman {page_no}: {status} | "
                         f"Keaslian: {page_item.get('authenticity_percentage', 0.0):.2f}% | "
                         f"Manipulasi: {page_item.get('manipulation_percentage', 0.0):.2f}%\n"
                     )
-
-                manipulated_sections = pdf_cmp.get("manipulated_sections", [])
-                if manipulated_sections:
-                    report += "\n[BAGIAN TERMANIPULASI]\n"
-                    for idx, section in enumerate(manipulated_sections[:20], 1):
-                        report += (
-                            f"  {idx}. Halaman {section.get('page_no', '?')} -> "
-                            f"{section.get('label', 'Unknown Segment')} "
-                            f"[{section.get('status', 'diubah')}]\n"
-                        )
-                        explanation = section.get("explanation")
-                        if explanation:
-                            report += f"     Alasan: {explanation}\n"
-
-                    if len(manipulated_sections) > 20:
-                        report += f"  ... dan {len(manipulated_sections) - 20} more manipulated sections\n"
-                else:
-                    report += "\n[TIDAK DITEMUKAN KONTEN YANG DIMANIPULASI]\n"
-
-                # PDF currently does not render bbox-level overlay in this UI implementation.
-                self.viz_canvas.configure(text="[Visualisasi PDF tidak tersedia dalam mode ini]", image=None)
         
         # Image comparison results
         if result.get("image_comparison"):
