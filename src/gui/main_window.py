@@ -1729,7 +1729,17 @@ class MainWindow:
                 "_watermark_color": TACTICAL_COLORS["status_warning"],
             })
 
-        baseline_image, _ = self._render_highlighted_segments_page(page_no, baseline_segments_to_draw)
+        # For baseline: provide path so it can be rendered, but ensure no markers are drawn
+        clean_baseline_segment = {
+            "_pdf_path": baseline_path,
+            "highlight_query": "",
+            "_mark_if_no_match": False,
+            "_watermark_label": "DOKUMEN ASLI",
+            "_watermark_color": TACTICAL_COLORS["status_success"],
+        }
+        baseline_image, _ = self._render_highlighted_segments_page(page_no, clean_baseline_segment, is_thumbnail=False)
+        
+        # For manipulated: show all markers with the current one active
         manipulated_image, rect_count = self._render_highlighted_segments_page(page_no, manipulated_segments_to_draw)
 
         if self.doc_analysis_segment_baseline_image_label:
@@ -1802,6 +1812,8 @@ class MainWindow:
             page_summary += "-" * 40 + "\n\n"
             
             full_info = page_summary
+            
+            info_color = TACTICAL_COLORS["status_warning"] if segment.get("status") == "diubah" else TACTICAL_COLORS["text_primary"]
             
             self.doc_analysis_segment_info_text.insert("1.0", full_info)
             self.doc_analysis_segment_info_text.configure(
