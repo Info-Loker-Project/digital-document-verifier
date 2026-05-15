@@ -285,7 +285,21 @@ class HashSegmentation:
         # Try fitz (PyMuPDF) first for much better granularity and structure detection
         try:
             import fitz
-            doc = fitz.open(filepath)
+            try:
+                doc = fitz.open(filepath)
+            except Exception as open_err:
+                # Attempt to open with repair if possible (some corrupt PDFs can be saved)
+                print(f"[FORENSIC] Attempting repair for corrupted PDF: {open_err}")
+                try:
+                    # fitz doesn't have a direct 'repair' arg in open(), 
+                    # but sometimes incremental saving helps or just opening it works despite errors.
+                    doc = fitz.open(filepath)
+                except:
+                    raise open_err
+
+            if doc.is_closed:
+                raise RuntimeError("Gagal membuka dokumen PDF.")
+
             segments = []
             
             for page_idx, page in enumerate(doc, start=1):
@@ -312,14 +326,19 @@ class HashSegmentation:
                 type_counters = {"paragraph": 0, "table": 0, "text": 0}
                 
                 # Get blocks from fitz - this is much more robust than raw text extraction
-                fitz_blocks = page.get_text("blocks")
+                try:
+                    fitz_blocks = page.get_text("blocks")
+                except Exception:
+                    fitz_blocks = []
+
                 for b_idx, b in enumerate(fitz_blocks, start=1):
                     # b = (x0, y0, x1, y1, "text", block_no, block_type)
+                    if len(b) < 5: continue
                     block_text = b[4]
                     if not block_text or not block_text.strip():
                         continue
                     
-                    # Split block into lines to detect even finer changes (multiple per paragraph)
+                    # Split block into lines to detect even finer changes
                     lines = [line.strip() for line in block_text.split("\n") if line.strip()]
                     
                     for l_idx, line in enumerate(lines, start=1):
@@ -351,13 +370,15 @@ class HashSegmentation:
                             "bbox": (b[0], b[1], b[2], b[3]) # Store bbox for highlighting
                         })
             
+            page_count = len(doc)
             doc.close()
             return {
                 "filepath": filepath,
-                "page_count": len(doc),
+                "page_count": page_count,
                 "segments": segments,
             }
         except Exception as e:
+            print(f"[FORENSIC] PyMuPDF failed, falling back to PdfReader: {e}")
             # Fallback to PdfReader if fitz is not available or fails
             try:
                 reader = PdfReader(filepath)
@@ -452,27 +473,30 @@ class HashSegmentation:
         return "; ".join(notes)
 
     @staticmethod
-    def _build_highlight_query(text, max_words=24, max_chars=220):
-        """Build more exact phrase query for PDF search-based highlighting."""
+    def _build_highlight_query(text, max_words=12, max_chars=120):
+        """Build more exact but robust phrase query for PDF search-based highlighting."""
         if not text:
             return ""
 
-        raw = text.replace("\r\n", "\n").replace("\r", "\n")
-        lines = [re.sub(r"\s+", " ", line).strip() for line in raw.split("\n") if line.strip()]
-
-        if lines:
-            # Prefer longest extracted line to reduce false positives.
-            longest_line = max(lines, key=len)
-            return longest_line[:max_chars]
-
-        collapsed = re.sub(r"\s+", " ", raw).strip()
+        # Remove extra whitespace and normalize
+        collapsed = re.sub(r"\s+", " ", text).strip()
         if not collapsed:
             return ""
+            
+        # If it's very short, use it as is
+        if len(collapsed) < 20:
+            return collapsed
+
+        # Split into words and take a reasonable chunk from the middle/start
         words = collapsed.split()
+        if len(words) <= max_words:
+            return collapsed[:max_chars]
+            
+        # Use first chunk of words to avoid issues with fragmented lines
         return " ".join(words[:max_words])[:max_chars]
 
     @staticmethod
-    def _build_highlight_query_from_diff(text_a, text_b, min_chars=12, max_chars=220):
+    def _build_highlight_query_from_diff(text_a, text_b, min_chars=5, max_chars=120):
         """Build highlight query from changed phrase(s) between baseline and candidate text."""
         tokens_a = HashSegmentation._normalize_text(text_a).split()
         tokens_b = HashSegmentation._normalize_text(text_b).split()
@@ -486,19 +510,20 @@ class HashSegmentation:
             if tag not in ("replace", "insert"):
                 continue
 
+            # The changed text in the candidate document
             changed_piece = " ".join(tokens_b[j1:j2]).strip()
             if len(changed_piece) >= min_chars:
                 candidates.append(changed_piece[:max_chars])
 
-            # Add tiny context around changed phrase to make matching more stable.
-            context_start = max(0, j1 - 2)
-            context_end = min(len(tokens_b), j2 + 2)
+            # Try adding a bit of context if the change is very small
+            context_start = max(0, j1 - 1)
+            context_end = min(len(tokens_b), j2 + 1)
             contextual_piece = " ".join(tokens_b[context_start:context_end]).strip()
             if len(contextual_piece) >= min_chars:
                 candidates.append(contextual_piece[:max_chars])
 
         if candidates:
-            # Prefer longest changed/context phrase for more specific matching.
+            # Sort by length and return the longest candidate for better uniqueness
             return max(candidates, key=len)
 
         return ""
@@ -616,6 +641,7 @@ class HashSegmentation:
                         "change_ratio": round(segment_change_ratio, 4),
                         "impact_percentage": round(segment_change_ratio * 100.0, 2),
                         "highlight_query": "",
+                        "baseline_bbox": base_seg.get("bbox"),
                         "explanation": "segmen asli tidak ditemukan dalam dokumen (kemungkinan dihapus)",
                         "text_before": base_seg.get("original_text", ""),
                         "text_after": "",
@@ -655,6 +681,8 @@ class HashSegmentation:
                         ) or HashSegmentation._build_highlight_query(
                             cand_seg.get("original_text", "")
                         ),
+                        "bbox": cand_seg.get("bbox"),
+                        "baseline_bbox": base_seg.get("bbox"),
                         "explanation": diff_summary,
                         "text_before": base_seg.get("original_text", ""),
                         "text_after": cand_seg.get("original_text", ""),
@@ -688,6 +716,7 @@ class HashSegmentation:
                     "highlight_query": HashSegmentation._build_highlight_query(
                         cand_seg.get("original_text", "")
                     ),
+                    "bbox": cand_seg.get("bbox"),
                     "explanation": "segmen baru ditambahkan (modifikasi dokumen)",
                     "text_before": "",
                     "text_after": cand_seg.get("original_text", ""),

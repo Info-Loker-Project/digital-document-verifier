@@ -731,87 +731,6 @@ class MainWindow:
 
     #     self.reset_manipulation_tab()
 
-    def reset_manipulation_tab(self):
-        """Reset manipulation analysis fields to default text."""
-        self.txt_manipulated_page.delete("1.0", "end")
-        self.txt_manipulated_interior.delete("1.0", "end")
-        self.txt_manipulated_page.insert(
-            "1.0",
-            "Belum ada data.\nLakukan verifikasi dokumen PDF untuk melihat halaman termanipulasi.",
-        )
-        self.txt_manipulated_interior.insert(
-            "1.0",
-            "Belum ada data.\nDetail interior halaman akan muncul setelah analisis konten PDF.",
-        )
-
-    def update_manipulation_tab(self, content_analysis):
-        """Update manipulation analysis tab using content analysis result."""
-        self.txt_manipulated_page.delete("1.0", "end")
-        self.txt_manipulated_interior.delete("1.0", "end")
-
-        if not content_analysis or content_analysis.get("error"):
-            reason = "Tidak tersedia"
-            if content_analysis and content_analysis.get("error"):
-                reason = content_analysis.get("error")
-            self.txt_manipulated_page.insert(
-                "1.0",
-                f"Data manipulated page tidak tersedia.\nAlasan: {reason}",
-            )
-            self.txt_manipulated_interior.insert(
-                "1.0",
-                f"Data manipulated page interior tidak tersedia.\nAlasan: {reason}",
-            )
-            return
-
-        page_integrity = content_analysis.get("page_integrity", [])
-        page_sections = [
-            sec for sec in content_analysis.get("manipulated_sections", [])
-            if sec.get("segment_type") == "page"
-        ]
-        interior_sections = [
-            sec for sec in content_analysis.get("manipulated_sections", [])
-            if sec.get("segment_type") != "page"
-        ]
-
-        if page_integrity:
-            page_lines = []
-            for item in page_integrity:
-                page_no = item.get("page_no", "?")
-                auth_pct = float(item.get("authenticity_percentage", 0.0))
-                manip_pct = float(item.get("manipulation_percentage", 0.0))
-                verdict = "MANIPULATED" if manip_pct > 0 else "AUTHENTIC"
-                page_lines.append(
-                    f"Halaman {page_no}: {verdict} | Authenticity {auth_pct:.2f}% | Manipulation {manip_pct:.2f}%"
-                )
-            self.txt_manipulated_page.insert("1.0", "\n".join(page_lines))
-        elif page_sections:
-            self.txt_manipulated_page.insert(
-                "1.0",
-                "\n".join(
-                    [
-                        f"Halaman {sec.get('page_no', '?')}: {sec.get('status', 'dimodifikasi')} ({sec.get('explanation', 'halaman tidak sesuai')})"
-                        for sec in page_sections
-                    ]
-                ),
-            )
-        else:
-            self.txt_manipulated_page.insert("1.0", "Tidak ditemukan manipulasi pada tingkat halaman.")
-
-        if interior_sections:
-            interior_lines = []
-            for sec in interior_sections:
-                interior_lines.append(
-                    f"Halaman {sec.get('page_no', '?')} | {sec.get('label', 'Unknown segment')} | "
-                    f"type={sec.get('segment_type', 'unknown')} | status={sec.get('status', 'dimodifikasi')} | "
-                    f"{sec.get('explanation', 'Perubahan terdeteksi')}"
-                )
-            self.txt_manipulated_interior.insert("1.0", "\n".join(interior_lines))
-        else:
-            self.txt_manipulated_interior.insert(
-                "1.0",
-                "Tidak ada detail manipulasi interior halaman yang terdeteksi.",
-            )
-
     def reg_select_file(self):
         path = filedialog.askopenfilename(
             title="Pilih Dokumen Asli (PDF)",
@@ -1058,8 +977,7 @@ class MainWindow:
         self.txt_ver_report.delete("1.0", "end")
         self.txt_ver_report.insert("1.0", report)
         self.app.update_idletasks()
-        
-        self.update_manipulation_tab(content_analysis)
+
         self.refresh_document_analysis_window()
 
     def _clear_doc_analysis_preview(self):
@@ -1124,11 +1042,26 @@ class MainWindow:
         draw.text((box_left + padding_x, box_top + padding_y), label_text, fill=(255, 255, 255), font=font)
         return image
 
-    def _render_pdf_page_image(self, page, status):
-        """Render one PDF page to PIL thumbnail and add status label."""
+    def _render_pdf_page_image(self, page, status, page_no=None):
+        """Render one PDF page to PIL thumbnail and add status label and manipulation highlights."""
         if fitz is None:
             detail = FITZ_IMPORT_ERROR or "PyMuPDF tidak tersedia saat runtime EXE."
             raise RuntimeError(f"PyMuPDF tidak tersedia: {detail}")
+
+        # Get all manipulated segments for this page if it's manipulated
+        page_segments = []
+        if status == "MANIPULATED" and page_no is not None:
+            page_segments = self.doc_analysis_page_segments.get(page_no, [])
+
+        if page_segments:
+            # Use the robust multi-highlight renderer but for thumbnail size
+            # We wrap the call to use the same logic
+            segments_to_draw = [{**s, "_is_active": False} for s in page_segments]
+            image, _ = self._render_highlighted_segments_page(page_no, segments_to_draw, is_thumbnail=True)
+            if image:
+                return image
+
+        # Fallback to standard rendering if no segments or error
         matrix = fitz.Matrix(1.3, 1.3)
         pix = page.get_pixmap(matrix=matrix, alpha=False)
         image = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
@@ -1247,7 +1180,7 @@ class MainWindow:
                     "authenticity_percentage": 0.0,
                 },
             )
-            thumb_image = self._render_pdf_page_image(page, page_state.get("status", "UNKNOWN"))
+            thumb_image = self._render_pdf_page_image(page, page_state.get("status", "UNKNOWN"), page_no=idx)
             self._create_pdf_thumbnail_card(self.doc_analysis_preview_frame, idx, thumb_image, page_state)
             self.current_pdf_page_texts.append(
                 {
@@ -1585,18 +1518,28 @@ class MainWindow:
         self.doc_analysis_current_segment_index += 1
         self.refresh_segment_preview()
 
-    def _render_highlighted_segment_page(self, page_no, segment):
-        """Render one PDF page with optional red transparent highlight."""
+    def _render_highlighted_segments_page(self, page_no, segment_or_segments, is_thumbnail=False):
+        """Render one PDF page with highlights. 
+        Supports is_thumbnail=True for smaller previews (main panel)."""
         if fitz is None:
             return None, 0
 
-        pdf_path = segment.get("_pdf_path")
-        query = (segment.get("highlight_query") or "").strip()
-        mark_if_no_match = bool(segment.get("_mark_if_no_match", False))
+        # Normalize to list
+        if isinstance(segment_or_segments, dict):
+            segments = [segment_or_segments]
+        else:
+            segments = segment_or_segments
+
+        if not segments:
+            return None, 0
+
+        # Use first segment for path and metadata
+        first_segment = segments[0]
+        pdf_path = first_segment.get("_pdf_path")
         if not pdf_path:
             return None, 0
 
-        rect_count = 0
+        total_rect_count = 0
 
         try:
             doc = fitz.open(pdf_path)
@@ -1605,38 +1548,133 @@ class MainWindow:
 
         try:
             page = doc[page_no - 1]
-            rects = page.search_for(query) if query else []
-            rect_count = len(rects)
-
-            matrix = fitz.Matrix(1.6, 1.6)
+            
+            # Use smaller matrix for thumbnails to save memory/time
+            scale_factor = 1.3 if is_thumbnail else 1.6
+            matrix = fitz.Matrix(scale_factor, scale_factor)
+            
             pix = page.get_pixmap(matrix=matrix, alpha=False)
             image = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
             rgba_image = image.convert("RGBA")
             overlay = Image.new("RGBA", rgba_image.size, (0, 0, 0, 0))
             draw = ImageDraw.Draw(overlay)
 
-            if rects:
-                scale_x = image.width / max(float(page.rect.width), 1.0)
-                scale_y = image.height / max(float(page.rect.height), 1.0)
-                for rect in rects:
-                    left = int(rect.x0 * scale_x)
-                    top = int(rect.y0 * scale_y)
-                    right = int(rect.x1 * scale_x)
-                    bottom = int(rect.y1 * scale_y)
-                    draw.rectangle((left, top, right, bottom), outline=(231, 76, 60, 255), width=4)
-                    draw.rectangle((left, top, right, bottom), fill=(231, 76, 60, 70))
-            elif mark_if_no_match and query:
-                draw.rectangle((4, 4, image.width - 4, image.height - 4), outline=(231, 76, 60, 220), width=6)
+            scale_x = image.width / max(float(page.rect.width), 1.0)
+            scale_y = image.height / max(float(page.rect.height), 1.0)
+
+            for i, segment in enumerate(segments):
+                is_active = bool(segment.get("_is_active", False))
+                # Active segment is bright yellow/orange, others are red
+                outline_color = (255, 193, 7, 255) if is_active else (231, 76, 60, 255)
+                fill_color = (255, 193, 7, 100) if is_active else (231, 76, 60, 60)
+                border_width = 5 if is_active else 3
+                if is_thumbnail: border_width = 3
+
+                # Priority 1: Use direct bbox if available
+                bbox = None
+                if segment.get("_use_baseline_bbox"):
+                    bbox = segment.get("baseline_bbox")
+                else:
+                    bbox = segment.get("bbox")
+
+                drawn_this_segment = False
+                if bbox and len(bbox) >= 4 and any(v != 0 for v in bbox):
+                    # Normalize coordinates to ensure x1 >= x0 and y1 >= y0
+                    x0, y0, x1, y1 = bbox
+                    left = int(min(x0, x1) * scale_x)
+                    top = int(min(y0, y1) * scale_y)
+                    right = int(max(x0, x1) * scale_x)
+                    bottom = int(max(y0, y1) * scale_y)
+                    
+                    draw.rectangle((left, top, right, bottom), outline=outline_color, width=border_width)
+                    draw.rectangle((left, top, right, bottom), fill=fill_color)
+                    total_rect_count += 1
+                    drawn_this_segment = True
+                
+                if not drawn_this_segment:
+                    # Priority 2: Use "Manip" text (text_after) as primary search query
+                    # This ensures consistency with what is shown in the right panel
+                    query = (segment.get("text_after") or segment.get("highlight_query") or "").strip()
+                    
+                    if query:
+                        # Try exact match first (case-insensitive for better luck)
+                        rects = page.search_for(query)
+                        
+                        # SLIDING WINDOW SEARCH: If exact fails, try overlapping chunks of words
+                        if not rects:
+                            words = query.split()
+                            # Pass 1: Try 4-word windows
+                            for window_size in [4, 3]:
+                                if len(words) >= window_size:
+                                    for j in range(len(words) - window_size + 1):
+                                        sub_query = " ".join(words[j:j+window_size])
+                                        if len(sub_query) < 6: continue
+                                        sub_rects = page.search_for(sub_query)
+                                        if sub_rects:
+                                            rects.extend(sub_rects)
+                                    if rects: break 
+                            
+                            # Pass 2: If still nothing, try single long words (Deep Forensic Search)
+                            if not rects:
+                                long_words = sorted([w for w in words if len(w) >= 5], key=len, reverse=True)
+                                for word in long_words[:4]:
+                                    sub_rects = page.search_for(word)
+                                    if sub_rects:
+                                        rects.extend(sub_rects)
+                                        print(f"  [DEBUG] Seg {i+1}: Deep match found word '{word}'")
+
+                        if rects:
+                            # Deduplicate and merge overlapping rects for cleaner UI
+                            unique_rects = []
+                            for r in rects:
+                                is_new = True
+                                for u in unique_rects:
+                                    # If rects overlap significantly, don't add as new
+                                    if (abs(r.x0 - u.x0) < 10 and abs(r.y0 - u.y0) < 10) or (r.intersect(u).get_area() > 0):
+                                        is_new = False
+                                        break
+                                if is_new:
+                                    unique_rects.append(r)
+
+                            for rect in unique_rects:
+                                # Normalize coordinates from fitz
+                                left = int(min(rect.x0, rect.x1) * scale_x)
+                                top = int(min(rect.y0, rect.y1) * scale_y)
+                                right = int(max(rect.x0, rect.x1) * scale_x)
+                                bottom = int(max(rect.y0, rect.y1) * scale_y)
+                                
+                                draw.rectangle((left, top, right, bottom), outline=outline_color, width=border_width)
+                                draw.rectangle((left, top, right, bottom), fill=fill_color)
+                            total_rect_count += len(unique_rects)
+                            drawn_this_segment = True
+                    
+                    if not drawn_this_segment and bool(segment.get("_mark_if_no_match", False)):
+                        draw.rectangle((4, 4, image.width - 4, image.height - 4), outline=outline_color, width=6)
 
             image = Image.alpha_composite(rgba_image, overlay).convert("RGB")
 
-            label_text = (segment.get("_watermark_label") or "").strip()
+            label_text = (first_segment.get("_watermark_label") or "").strip()
+            
+            # Special watermark for thumbnails if it's manipulated
+            if is_thumbnail and not label_text:
+                label_text = "DOKUMEN TIDAK ASLI"
+                label_color = TACTICAL_COLORS["status_danger"]
+            else:
+                label_color = first_segment.get("_watermark_color", (39, 174, 96))
+
             if label_text:
-                label_color = segment.get("_watermark_color", (39, 174, 96))
                 image = self._apply_pdf_status_label(image, label_text, label_color)
 
-            image.thumbnail((390, 560))
-            return image, rect_count
+            if is_thumbnail:
+                image.thumbnail((190, 250))
+                # Add outer border for thumbnail
+                draw = ImageDraw.Draw(image)
+                marker_color = label_color if label_text else TACTICAL_COLORS["status_danger"]
+                draw.rectangle((0, 0, image.width - 1, image.height - 1), outline=marker_color, width=4)
+            else:
+                image.thumbnail((390, 560))
+                
+            return image, total_rect_count
         finally:
             doc.close()
 
@@ -1662,23 +1700,37 @@ class MainWindow:
             or content_analysis.get("original_baseline_path")
         )
 
-        baseline_segment = {
-            "_pdf_path": baseline_path,
-            "highlight_query": "",
-            "_mark_if_no_match": False,
-            "_watermark_label": "DOKUMEN ASLI",
-            "_watermark_color": TACTICAL_COLORS["status_success"],
-        }
-        manipulated_segment = {
-            **segment,
-            "_pdf_path": self.ver_file_path,
-            "_mark_if_no_match": False,
-            "_watermark_label": "DOKUMEN TERUNGGAH",
-            "_watermark_color": TACTICAL_COLORS["status_warning"],
-        }
+        # Build list of ALL segments for this page to highlight them simultaneously
+        baseline_segments_to_draw = []
+        manipulated_segments_to_draw = []
+        
+        for s in segments:
+            is_active = (s == segment)
+            
+            # For baseline: use baseline_path and set flag to use baseline_bbox
+            baseline_segments_to_draw.append({
+                **s,
+                "_is_active": is_active,
+                "_pdf_path": baseline_path,
+                "_use_baseline_bbox": True,
+                "_mark_if_no_match": False,
+                "_watermark_label": "DOKUMEN ASLI",
+                "_watermark_color": TACTICAL_COLORS["status_success"],
+            })
+            
+            # For manipulated: use current file path and use normal bbox
+            manipulated_segments_to_draw.append({
+                **s,
+                "_is_active": is_active,
+                "_pdf_path": self.ver_file_path,
+                "_use_baseline_bbox": False,
+                "_mark_if_no_match": False,
+                "_watermark_label": "DOKUMEN TERUNGGAH",
+                "_watermark_color": TACTICAL_COLORS["status_warning"],
+            })
 
-        baseline_image, _ = self._render_highlighted_segment_page(page_no, baseline_segment)
-        manipulated_image, rect_count = self._render_highlighted_segment_page(page_no, manipulated_segment)
+        baseline_image, _ = self._render_highlighted_segments_page(page_no, baseline_segments_to_draw)
+        manipulated_image, rect_count = self._render_highlighted_segments_page(page_no, manipulated_segments_to_draw)
 
         if self.doc_analysis_segment_baseline_image_label:
             if baseline_image is not None:
