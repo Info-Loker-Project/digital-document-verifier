@@ -180,6 +180,24 @@ class MainWindow:
             self.kpi_manipulation_value.configure(text=str(manip))
         if risks is not None and self.kpi_risk_value is not None:
             self.kpi_risk_value.configure(text=str(risks))
+
+    def _get_manipulation_status(self, manipulation_pct):
+        """Map manipulation percentage to status label."""
+        if manipulation_pct is None:
+            return "N/A"
+
+        try:
+            pct = float(manipulation_pct)
+        except (TypeError, ValueError):
+            return "N/A"
+
+        if pct <= 0:
+            return "Asli"
+        if pct < 30:
+            return "Rendah"
+        if pct < 70:
+            return "Sedang"
+        return "Tinggi"
     
     def setup_registration_tab(self):
         """Setup registration tab UI with authentication screen."""
@@ -587,8 +605,8 @@ class MainWindow:
         )
         self.kpi_risk_value = self._create_ver_kpi_card(
             kpi_row,
-            "TANDA RISIKO",
-            "0",
+            "STATUS",
+            "N/A",
             TACTICAL_COLORS["status_danger"],
         )
         
@@ -654,7 +672,7 @@ class MainWindow:
             text_color=TACTICAL_COLORS["text_primary"],
         )
         self.txt_ver_report.grid(row=4, column=0, sticky="nsew", padx=10, pady=(6, 10))
-        self._set_verification_kpi(docs="0", auth="N/A", manip="N/A", risks="0")
+        self._set_verification_kpi(docs="0", auth="N/A", manip="N/A", risks="N/A")
     
     # def setup_manipulation_tab(self):
     #     """Setup manipulation analysis tab."""
@@ -791,7 +809,7 @@ class MainWindow:
             text="MENGANALISIS...",
             text_color=TACTICAL_COLORS["status_warning"],
         )
-        self._set_verification_kpi(docs="1", auth="...", manip="...", risks="0")
+        self._set_verification_kpi(docs="1", auth="...", manip="...", risks="N/A")
         self.app.update()
 
         # Analyze file
@@ -801,7 +819,7 @@ class MainWindow:
         duration = end_time - start_time
         
         self.last_verification_results = results
-        risk_count = len(results.get("risk_flags") or [])
+        manipulation_value = None
 
         # Update preview (PDF-only workflow)
         if not is_pdf_file(self.ver_file_path):
@@ -810,7 +828,7 @@ class MainWindow:
                 text="FORMAT TIDAK DIDUKUNG",
                 text_color=TACTICAL_COLORS["status_warning"],
             )
-            self._set_verification_kpi(docs="1", auth="N/A", manip="N/A", risks=str(risk_count))
+            self._set_verification_kpi(docs="1", auth="N/A", manip="N/A", risks="N/A")
             return
 
         self.ver_preview_label.configure(
@@ -829,6 +847,7 @@ class MainWindow:
             manipulation = float(content_analysis.get("manipulation_percentage", 100.0))
             authenticity = float(content_analysis.get("authenticity_percentage", 0.0))
             baseline_name = content_analysis.get("baseline_filename", "Unknown")
+            manipulation_value = manipulation
             auth_kpi = f"{authenticity:.2f}%"
             manip_kpi = f"{manipulation:.2f}%"
 
@@ -860,6 +879,7 @@ class MainWindow:
             )
             auth_kpi = "100.00%"
             manip_kpi = "0.00%"
+            manipulation_value = 0.0
             self.frame_db_info.configure(border_color=TACTICAL_COLORS["status_success"])
         else:
             db_msg = (
@@ -869,13 +889,16 @@ class MainWindow:
             if results.get("verdict") == "MANIPULATED":
                 auth_kpi = "0.00%"
                 manip_kpi = "100.00%"
+                manipulation_value = 100.0
             self.frame_db_info.configure(border_color=TACTICAL_COLORS["status_danger"])
+
+        status_kpi = self._get_manipulation_status(manipulation_value)
 
         self._set_verification_kpi(
             docs="1",
             auth=auth_kpi,
             manip=manip_kpi,
-            risks=str(risk_count),
+            risks=status_kpi,
         )
 
         self.lbl_db_result.configure(text=db_msg)
