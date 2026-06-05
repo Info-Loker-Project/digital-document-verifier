@@ -587,8 +587,8 @@ class MainWindow:
         )
         self.kpi_risk_value = self._create_ver_kpi_card(
             kpi_row,
-            "TANDA RISIKO",
-            "0",
+            "STATUS",
+            "N/A",
             TACTICAL_COLORS["status_danger"],
         )
         
@@ -791,7 +791,7 @@ class MainWindow:
             text="MENGANALISIS...",
             text_color=TACTICAL_COLORS["status_warning"],
         )
-        self._set_verification_kpi(docs="1", auth="...", manip="...", risks="0")
+        self._set_verification_kpi(docs="1", auth="...", manip="...", risks="...")
         self.app.update()
 
         # Analyze file
@@ -825,12 +825,22 @@ class MainWindow:
 
         # Update database info
         content_analysis = results.get("content_analysis")
+        status_text = "N/A"
+
         if content_analysis and not content_analysis.get("error"):
             manipulation = float(content_analysis.get("manipulation_percentage", 100.0))
             authenticity = float(content_analysis.get("authenticity_percentage", 0.0))
             baseline_name = content_analysis.get("baseline_filename", "Unknown")
             auth_kpi = f"{authenticity:.2f}%"
             manip_kpi = f"{manipulation:.2f}%"
+
+            # Determine Status text
+            if manipulation <= 33:
+                status_text = "Rendah"
+            elif manipulation <= 66:
+                status_text = "Sedang"
+            else:
+                status_text = "Tinggi"
 
             db_msg = (
                 f"Baseline: {baseline_name}\n"
@@ -860,6 +870,7 @@ class MainWindow:
             )
             auth_kpi = "100.00%"
             manip_kpi = "0.00%"
+            status_text = "Rendah"
             self.frame_db_info.configure(border_color=TACTICAL_COLORS["status_success"])
         else:
             db_msg = (
@@ -869,13 +880,14 @@ class MainWindow:
             if results.get("verdict") == "MANIPULATED":
                 auth_kpi = "0.00%"
                 manip_kpi = "100.00%"
+                status_text = "Tinggi"
             self.frame_db_info.configure(border_color=TACTICAL_COLORS["status_danger"])
 
         self._set_verification_kpi(
             docs="1",
             auth=auth_kpi,
             manip=manip_kpi,
-            risks=str(risk_count),
+            risks=status_text,
         )
 
         self.lbl_db_result.configure(text=db_msg)

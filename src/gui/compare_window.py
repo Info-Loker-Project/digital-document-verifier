@@ -290,6 +290,21 @@ class CompareWindow(ctk.CTkToplevel):
                         f"Keaslian: {page_item.get('authenticity_percentage', 0.0):.2f}% | "
                         f"Manipulasi: {page_item.get('manipulation_percentage', 0.0):.2f}%\n"
                     )
+
+                manipulated_sections = pdf_cmp.get("manipulated_sections", [])
+                if manipulated_sections:
+                    report += "\n[BAGIAN TERMANIPULASI]\n"
+                    for idx, section in enumerate(manipulated_sections, 1):
+                        report += (
+                            f"  {idx}. Halaman {section.get('page_no', '?')} -> "
+                            f"{section.get('label', 'Unknown Segment')} "
+                            f"[{section.get('status', 'diubah')}]\n"
+                        )
+                        explanation = section.get("explanation")
+                        if explanation:
+                            report += f"     Alasan: {explanation}\n"
+                else:
+                    report += "\n[TIDAK DITEMUKAN KONTEN YANG DIMANIPULASI]\n"
         
         # Image comparison results
         if result.get("image_comparison"):

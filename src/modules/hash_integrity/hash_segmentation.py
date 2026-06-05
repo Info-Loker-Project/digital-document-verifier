@@ -206,14 +206,20 @@ class HashSegmentation:
 
     @staticmethod
     def _normalize_text(text):
-        """Normalize text to make content hashing stable across formatting noise."""
+        """Normalize text but keep spaces and newlines sensitive for manipulation detection."""
         if not text:
             return ""
 
+        # Standarisasi line ending saja agar konsisten
         normalized = text.replace("\r\n", "\n").replace("\r", "\n")
-        # Fix common line-break hyphenation artifacts from PDF extraction.
+        
+        # Perbaikan hyphenation bawaan PDF
         normalized = re.sub(r"-\s*\n\s*(?=\w)", "", normalized)
-        normalized = re.sub(r"\s+", " ", normalized)
+        
+        # CATATAN: Kode `re.sub(r"\s+", " ", normalized)` DIHAPUS.
+        # Hal ini agar jumlah spasi ("   " vs " ") dan enter ("\n")
+        # dihitung secara ketat sebagai perubahan/manipulasi (strict matching).
+        
         return normalized.strip().lower()
 
     @staticmethod
@@ -469,7 +475,7 @@ class HashSegmentation:
                 break
 
         if not notes:
-            return "nilai hash berubah setelah dinormalisasi, kemungkinan karena perubahan kecil yang tidak terlihat seperti spasi atau format"
+            return "perubahan terdeteksi pada format jarak: penambahan/pengurangan spasi (whitespace) atau enter (newline)"
         return "; ".join(notes)
 
     @staticmethod
